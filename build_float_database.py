@@ -1,0 +1,334 @@
+"""
+Float Database Builder
+Pulls float data from Yahoo Finance for small cap stocks.
+Run weekly to rebuild, daily to refresh prices.
+
+Uses batch API calls for fast daily refresh (~30 seconds).
+"""
+
+import time
+from datetime import datetime
+import logging
+import sys
+
+import yfinance as yf
+import requests
+
+from core import (
+    TRADIER_API_KEY, MAX_FLOAT, MIN_PRICE, MAX_PRICE,
+    init_database, save_stock, get_all_symbols, update_stock_prices,
+    get_batch_quotes, get_historical_data, print_database_summary,
+    get_database_connection
+)
+
+# Configure logging
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+
+def get_all_tradable_symbols() -> list:
+    """Get list of tradable symbols from NASDAQ's stock screener API."""
+    symbols = set()
+    
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    }
+    
+    exchanges = [
+        ("NASDAQ", "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&exchange=NASDAQ"),
+        ("NYSE", "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&exchange=NYSE"),
+        ("AMEX", "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&exchange=AMEX"),
+    ]
+    
+    for exchange_name, url in exchanges:
+        try:
+            response = requests.get(url, headers=headers, timeout=30)
+            if response.status_code == 200:
+                data = response.json()
+                rows = data.get("data", {}).get("table", {}).get("rows", [])
+                count = 0
+                for row in rows:
+                    symbol = row.get("symbol", "")
+                    # Filter out warrants, units, and other special securities
+                    if symbol and "/" not in symbol and "." not in symbol and "^" not in symbol:
+                        symbols.add(symbol)
+                        count += 1
+                logger.info(f"Got {count} symbols from {exchange_name}")
+        except Exception as e:
+            logger.warning(f"Could not fetch {exchange_name} symbols: {e}")
+        
+        time.sleep(1)
+    
+    logger.info(f"Total unique symbols found: {len(symbols)}")
+    return list(symbols)
+
+
+def get_float_data(symbol: str) -> dict | None:
+    """Fetch float and share data from Yahoo Finance."""
+    try:
+        ticker = yf.Ticker(symbol)
+        info = ticker.info
+        
+        float_shares = info.get('floatShares')
+        shares_outstanding = info.get('sharesOutstanding')
+        market_cap = info.get('marketCap')
+        name = info.get('shortName', '')
+        current_price = info.get('currentPrice') or info.get('regularMarketPrice')
+        
+        return {
+            'symbol': symbol,
+            'name': name,
+            'float_shares': float_shares,
+            'shares_outstanding': shares_outstanding,
+            'market_cap': market_cap,
+            'current_price': current_price
+        }
+        
+    except Exception as e:
+        logger.debug(f"Error fetching data for {symbol}: {e}")
+        return None
+
+
+def build_database():
+    """Main function to build the float database from scratch."""
+    init_database()
+    
+    symbols = get_all_tradable_symbols()
+    if not symbols:
+        logger.error("No symbols retrieved. Check your internet connection.")
+        return
+    
+    qualified_count = 0
+    processed_count = 0
+    
+    logger.info("Starting to fetch float data (this will take a while)...")
+    
+    for i, symbol in enumerate(symbols):
+        try:
+            data = get_float_data(symbol)
+            
+            if data is None:
+                continue
+                
+            processed_count += 1
+            
+            float_shares = data.get('float_shares')
+            price = data.get('current_price')
+            
+            if (float_shares is not None 
+                and float_shares <= MAX_FLOAT 
+                and float_shares > 0
+                and price is not None
+                and MIN_PRICE <= price <= MAX_PRICE):
+                
+                save_stock(data)
+                qualified_count += 1
+                logger.info(f"✓ {symbol}: Float={float_shares:,}, Price=${price:.2f}")
+            
+            if (i + 1) % 100 == 0:
+                logger.info(f"Progress: {i + 1}/{len(symbols)} processed, {qualified_count} qualified")
+            
+            time.sleep(0.2)
+            
+        except Exception as e:
+            logger.debug(f"Skipping {symbol}: {e}")
+            continue
+    
+    logger.info(f"\nComplete! Processed {processed_count} stocks, {qualified_count} qualified for scanning")
+    
+    # Fetch 60-day average volume from Tradier
+    if TRADIER_API_KEY == "YOUR_TRADIER_API_KEY":
+        logger.warning("\nSkipping volume data - set TRADIER_API_KEY to fetch 60-day avg volume")
+        return
+    
+    logger.info("\nFetching 60-day average volume data from Tradier...")
+    
+    qualified_symbols = get_all_symbols()
+    
+    volume_count = 0
+    for i, symbol in enumerate(qualified_symbols):
+        try:
+            history = get_historical_data(symbol, days=90)
+            
+            if len(history) >= 10:
+                volumes = [day.get("volume", 0) for day in history[:-1]][-60:]
+                prev_close = history[-1].get("close", 0)
+                
+                if volumes and prev_close > 0:
+                    avg_volume = sum(volumes) / len(volumes)
+                    update_stock_prices(symbol, prev_close, avg_volume)
+                    volume_count += 1
+            
+            if (i + 1) % 50 == 0:
+                logger.info(f"  Volume data: {i + 1}/{len(qualified_symbols)}")
+            
+            time.sleep(0.6)
+            
+        except Exception as e:
+            logger.debug(f"Error fetching volume for {symbol}: {e}")
+            continue
+    
+    logger.info(f"Fetched volume data for {volume_count} stocks")
+    
+    # Log any stocks that failed to get volume data
+    conn = get_database_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT symbol FROM stocks WHERE avg_volume IS NULL")
+    missing = cursor.fetchall()
+    conn.close()
+    
+    if missing:
+        logger.warning(f"\n{'='*50}")
+        logger.warning(f"⚠️  {len(missing)} STOCKS MISSING VOLUME DATA:")
+        logger.warning(f"{'='*50}")
+        for row in missing:
+            logger.warning(f"  - {row[0]}")
+        logger.warning(f"{'='*50}")
+        logger.warning(f"These stocks won't appear in scanner results.")
+        logger.warning(f"To fix: manually update or check if ticker has enough trading history.")
+        logger.warning(f"{'='*50}\n")
+
+
+def refresh_all():
+    """
+    FAST daily refresh using batch API calls.
+    Fetches prev_close for all symbols in ~30 seconds.
+    """
+    if TRADIER_API_KEY == "YOUR_TRADIER_API_KEY":
+        logger.error("Please set TRADIER_API_KEY in core/config.py")
+        return
+    
+    symbols = get_all_symbols()
+    
+    if not symbols:
+        logger.error("No stocks in database. Run 'python build_float_database.py' first.")
+        return
+    
+    logger.info(f"=" * 50)
+    logger.info(f"FAST DAILY REFRESH FOR {len(symbols)} STOCKS")
+    logger.info(f"=" * 50)
+    logger.info(f"Using BATCH API calls (100 symbols per request)")
+    logger.info(f"=" * 50)
+    
+    BATCH_SIZE = 100
+    updated_count = 0
+    batch_count = 0
+    
+    start_time = time.time()
+    
+    for i in range(0, len(symbols), BATCH_SIZE):
+        batch = symbols[i:i + BATCH_SIZE]
+        batch_count += 1
+        
+        try:
+            quotes = get_batch_quotes(batch)
+            
+            if quotes:
+                for symbol in batch:
+                    quote = quotes.get(symbol)
+                    if quote and quote.get("prevclose"):
+                        update_stock_prices(symbol, quote["prevclose"])
+                        updated_count += 1
+            
+            logger.info(f"  Batch {batch_count}: {min(i + BATCH_SIZE, len(symbols))}/{len(symbols)} symbols")
+            
+            time.sleep(0.3)
+            
+        except Exception as e:
+            logger.warning(f"Error processing batch {batch_count}: {e}")
+            continue
+    
+    elapsed = time.time() - start_time
+    
+    logger.info(f"\n{'=' * 50}")
+    logger.info(f"REFRESH COMPLETE")
+    logger.info(f"  - Updated: {updated_count} stocks")
+    logger.info(f"  - Time: {elapsed:.1f} seconds")
+    logger.info(f"{'=' * 50}")
+    logger.info(f"Ready to run: python momentum_scanner.py")
+
+
+def update_volumes():
+    """Update average volume for all stocks (slower, individual calls)."""
+    if TRADIER_API_KEY == "YOUR_TRADIER_API_KEY":
+        logger.error("Please set TRADIER_API_KEY in core/config.py")
+        return
+    
+    symbols = get_all_symbols()
+    
+    if not symbols:
+        logger.error("No stocks in database. Run 'python build_float_database.py' first.")
+        return
+    
+    logger.info(f"Updating volume data for {len(symbols)} stocks...")
+    
+    updated_count = 0
+    
+    for i, symbol in enumerate(symbols):
+        try:
+            history = get_historical_data(symbol, days=90)
+            
+            if len(history) >= 2:
+                today = datetime.now().strftime("%Y-%m-%d")
+                last_bar_date = history[-1].get("date", "")
+                
+                if last_bar_date == today:
+                    prev_close = history[-2].get("close", 0) if len(history) >= 2 else 0
+                    volumes = [day.get("volume", 0) for day in history[-62:-2]]
+                else:
+                    prev_close = history[-1].get("close", 0)
+                    volumes = [day.get("volume", 0) for day in history[-61:-1]]
+                
+                if volumes and prev_close > 0:
+                    avg_volume = sum(volumes) / len(volumes)
+                    update_stock_prices(symbol, prev_close, avg_volume)
+                    updated_count += 1
+            
+            if (i + 1) % 50 == 0:
+                logger.info(f"  Processed {i + 1}/{len(symbols)}")
+            
+            time.sleep(0.6)
+            
+        except Exception as e:
+            logger.debug(f"Error updating {symbol}: {e}")
+            continue
+    
+    logger.info(f"Updated volume data for {updated_count} stocks")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        command = sys.argv[1].lower()
+        
+        if command == "summary":
+            print_database_summary()
+        elif command == "refresh":
+            refresh_all()
+        elif command == "volumes":
+            update_volumes()
+        elif command == "help":
+            print("""
+Float Database Builder
+======================
+
+Commands:
+  python build_float_database.py             Build float database + 60-day avg volume (weekly)
+  python build_float_database.py refresh     Update prev_close using batch calls (~30 seconds)
+  python build_float_database.py volumes     Update avg_volume + prev_close (slower)
+  python build_float_database.py summary     Show database contents
+  python build_float_database.py help        Show this help
+
+Weekly Workflow:
+  python build_float_database.py             (rebuilds floats + volumes, takes 30-60 min)
+
+Daily Workflow:
+  python build_float_database.py refresh     (batch update prev_close, ~30 seconds!)
+  python momentum_scanner.py                 (start scanning)
+""")
+        else:
+            print(f"Unknown command: {command}")
+            print("Use 'help' for available commands")
+    else:
+        build_database()
+        print_database_summary()
+        print("\nWeekly rebuild complete! Run 'python build_float_database.py refresh' each morning.")

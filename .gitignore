@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.env
+
+# Database files (rebuild locally)
+float_database.db
+*.db
+
+# API keys / secrets
+core/config.py
+
+# Node (for mobile app)
+node_modules/
+.expo/
+*.jks
+*.keystore
+
+# Screens
+frontend/screens/SetupScreen.tsx
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

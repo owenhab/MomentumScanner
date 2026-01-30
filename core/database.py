@@ -1,0 +1,271 @@
+"""
+Database helpers for the float database.
+Handles all SQLite operations for storing and retrieving stock data.
+"""
+
+import sqlite3
+from datetime import datetime
+import os
+
+from .config import DATABASE_PATH, MAX_FLOAT
+
+
+def get_db_path() -> str:
+    """Get the database path, allowing override via environment variable."""
+    return os.environ.get("DATABASE_PATH", DATABASE_PATH)
+
+
+def init_database():
+    """Create the SQLite database and table if they don't exist."""
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS stocks (
+            symbol TEXT PRIMARY KEY,
+            name TEXT,
+            float_shares INTEGER,
+            shares_outstanding INTEGER,
+            market_cap REAL,
+            avg_volume REAL,
+            prev_close REAL,
+            volume_updated TEXT,
+            last_updated TEXT
+        )
+    """)
+    
+    conn.commit()
+    conn.close()
+
+
+def save_stock(stock_data: dict):
+    """
+    Save stock data to the database.
+    
+    Args:
+        stock_data: Dict with symbol, name, float_shares, etc.
+    """
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        INSERT OR REPLACE INTO stocks 
+        (symbol, name, float_shares, shares_outstanding, market_cap, avg_volume, prev_close, volume_updated, last_updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (
+        stock_data['symbol'],
+        stock_data['name'],
+        stock_data['float_shares'],
+        stock_data['shares_outstanding'],
+        stock_data['market_cap'],
+        stock_data.get('avg_volume'),
+        stock_data.get('prev_close'),
+        stock_data.get('volume_updated'),
+        datetime.now().isoformat()
+    ))
+    
+    conn.commit()
+    conn.close()
+
+
+def update_stock_prices(symbol: str, prev_close: float, avg_volume: float = None):
+    """
+    Update price/volume data for a stock.
+    
+    Args:
+        symbol: Stock symbol
+        prev_close: Previous closing price
+        avg_volume: Average volume (optional, only updates if provided)
+    """
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    if avg_volume is not None:
+        cursor.execute("""
+            UPDATE stocks 
+            SET avg_volume = ?, prev_close = ?, volume_updated = ?
+            WHERE symbol = ?
+        """, (avg_volume, prev_close, datetime.now().isoformat(), symbol))
+    else:
+        cursor.execute("""
+            UPDATE stocks 
+            SET prev_close = ?, volume_updated = ?
+            WHERE symbol = ?
+        """, (prev_close, datetime.now().isoformat(), symbol))
+    
+    conn.commit()
+    conn.close()
+
+
+def get_all_symbols() -> list:
+    """
+    Get all symbols in the database.
+    
+    Returns:
+        List of symbol strings
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return []
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT symbol FROM stocks")
+    symbols = [row[0] for row in cursor.fetchall()]
+    
+    conn.close()
+    return symbols
+
+
+def get_scan_universe() -> dict:
+    """
+    Get all stocks that meet float criteria with their data.
+    
+    Returns:
+        Dict of {symbol: {name, float_shares, avg_volume, prev_close}}
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return {}
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT symbol, name, float_shares, avg_volume, prev_close
+        FROM stocks 
+        WHERE float_shares <= ? AND float_shares > 0
+    """, (MAX_FLOAT,))
+    
+    stocks = {}
+    for row in cursor.fetchall():
+        symbol, name, float_shares, avg_volume, prev_close = row
+        stocks[symbol] = {
+            'name': name or symbol,
+            'float_shares': float_shares,
+            'avg_volume': avg_volume,
+            'prev_close': prev_close
+        }
+    
+    conn.close()
+    return stocks
+
+
+def get_scan_universe_basic() -> dict:
+    """
+    Get basic stock info (name, float) - for rapid mover scanner that doesn't need volume.
+    
+    Returns:
+        Dict of {symbol: {name, float_shares}}
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return {}
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT symbol, name, float_shares
+        FROM stocks 
+        WHERE float_shares <= ? AND float_shares > 0
+    """, (MAX_FLOAT,))
+    
+    stocks = {}
+    for row in cursor.fetchall():
+        symbol, name, float_shares = row
+        stocks[symbol] = {
+            'name': name or symbol,
+            'float_shares': float_shares
+        }
+    
+    conn.close()
+    return stocks
+
+
+def get_database_count() -> int:
+    """Get count of stocks in database that meet criteria."""
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return 0
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT COUNT(*) FROM stocks 
+        WHERE float_shares <= ? AND float_shares > 0
+    """, (MAX_FLOAT,))
+    count = cursor.fetchone()[0]
+    conn.close()
+    return count
+
+
+def get_volume_freshness() -> tuple:
+    """
+    Check when volume data was last updated.
+    
+    Returns:
+        Tuple of (is_fresh: bool, hours_old: float)
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return False, float('inf')
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT volume_updated FROM stocks 
+        WHERE volume_updated IS NOT NULL 
+        LIMIT 1
+    """)
+    
+    result = cursor.fetchone()
+    conn.close()
+    
+    if not result or not result[0]:
+        return False, float('inf')
+    
+    try:
+        last_update = datetime.fromisoformat(result[0])
+        hours_old = (datetime.now() - last_update).total_seconds() / 3600
+        is_fresh = hours_old < 20
+        return is_fresh, hours_old
+    except:
+        return False, float('inf')
+
+
+def print_database_summary():
+    """Print a summary of database contents."""
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        print("Database not found. Run build_float_database.py first.")
+        return
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT symbol, name, float_shares 
+        FROM stocks 
+        WHERE float_shares <= ?
+        ORDER BY float_shares ASC
+    """, (MAX_FLOAT,))
+    
+    stocks = cursor.fetchall()
+    conn.close()
+    
+    print(f"\n{'='*60}")
+    print(f"FLOAT DATABASE SUMMARY")
+    print(f"{'='*60}")
+    print(f"Total stocks meeting criteria: {len(stocks)}")
+    print(f"Float filter: <= {MAX_FLOAT:,} shares")
+    print(f"\nTop 20 lowest float stocks:")
+    print(f"{'-'*60}")
+    print(f"{'Symbol':<10} {'Name':<30} {'Float':>15}")
+    print(f"{'-'*60}")
+    
+    for symbol, name, float_shares in stocks[:20]:
+        name_truncated = (name[:27] + '...') if name and len(name) > 30 else (name or '')
+        print(f"{symbol:<10} {name_truncated:<30} {float_shares:>15,}")

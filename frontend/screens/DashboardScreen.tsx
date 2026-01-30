@@ -1,0 +1,486 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  StyleSheet,
+  TouchableOpacity,
+  Linking,
+  Dimensions,
+} from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../App';
+import { useScanner, MomentumResult, RapidMoverResult } from '../context/ScannerContext';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+export default function DashboardScreen() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const {
+    momentumResults,
+    momentumLoading,
+    momentumLastUpdate,
+    rapidResults,
+    rapidLoading,
+    rapidLastUpdate,
+    marketMode,
+  } = useScanner();
+
+  // Panel visibility
+  const [showMomentum, setShowMomentum] = useState(true);
+  const [showRapid, setShowRapid] = useState(true);
+
+  const isRefreshing = momentumLoading || rapidLoading;
+
+  const getHeatEmoji = (seconds: number): string => {
+    if (seconds < 60) return '🔥';
+    if (seconds < 180) return '🔴';
+    if (seconds < 300) return '🟠';
+    if (seconds < 600) return '🟡';
+    if (seconds < 1200) return '⚪';
+    if (seconds < 1800) return '🔵';
+    return '❄️';
+  };
+
+  const formatFloat = (shares: number): string => {
+    if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
+    return `${(shares / 1000).toFixed(0)}K`;
+  };
+
+  const formatTime = (date: Date | null): string => {
+    if (!date) return '--:--:--';
+    return date.toLocaleTimeString();
+  };
+
+  const getMarketModeDisplay = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return '📊 PRE-MARKET';
+      case 'afterhours':
+        return '🌙 AFTER-HOURS';
+      case 'market':
+        return '📈 MARKET HOURS';
+      default:
+        return '⏸️ CLOSED';
+    }
+  };
+
+  const openNewsUrl = (url: string) => {
+    if (url) Linking.openURL(url);
+  };
+
+  // Calculate panel width based on how many are visible
+  const getPanelWidth = () => {
+    if (showMomentum && showRapid) {
+      return (SCREEN_WIDTH - 24) / 2;
+    }
+    return SCREEN_WIDTH - 16;
+  };
+
+  // Compact momentum card for split view
+  const renderMomentumItem = ({ item }: { item: MomentumResult }) => (
+    <View style={styles.splitCard}>
+      <View style={styles.splitHeader}>
+        <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
+        <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+      </View>
+      <View style={styles.splitStats}>
+        <Text style={[styles.splitStat, item.gap_percent >= 0 ? styles.positive : styles.negative]}>
+          {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(0)}%
+        </Text>
+        <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
+      </View>
+      {item.news && item.news.length > 0 && (
+        <TouchableOpacity onPress={() => openNewsUrl(item.news[0].url)}>
+          <Text style={styles.splitNews}>📰</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  // Compact rapid mover card for split view
+  const renderRapidItem = ({ item }: { item: RapidMoverResult }) => (
+    <View style={[styles.splitCard, item.is_hot && styles.splitCardHot]}>
+      <View style={styles.splitHeader}>
+        <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
+        <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+      </View>
+      <View style={styles.splitStats}>
+        <Text style={[
+          styles.splitStat,
+          item.change_2min >= 0 ? styles.positive : styles.negative
+        ]}>
+          {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
+        </Text>
+        <Text style={styles.splitStat}>{formatFloat(item.float_shares)}</Text>
+      </View>
+    </View>
+  );
+
+  // Header component for momentum FlatList
+  const MomentumHeader = () => (
+    <View>
+      <View style={styles.panelHeader}>
+        <Text style={styles.panelTitle}>🚀 Momentum</Text>
+        <View style={styles.panelHeaderRight}>
+          {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
+          <Text style={styles.panelCount}>{momentumResults.length}</Text>
+        </View>
+      </View>
+      <View style={styles.panelSubheader}>
+        <Text style={styles.panelCriteria}>
+          {marketMode === 'afterhours' ? 'AH Chg 20%+' : 'Gap 20%+'} • RVol 5x+
+        </Text>
+        <Text style={styles.panelTime}>{formatTime(momentumLastUpdate)}</Text>
+      </View>
+    </View>
+  );
+
+  // Header component for rapid FlatList
+  const RapidHeader = () => (
+    <View>
+      <View style={styles.panelHeader}>
+        <Text style={styles.panelTitle}>⚡ Rapid</Text>
+        <View style={styles.panelHeaderRight}>
+          {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
+          <Text style={styles.panelCount}>{rapidResults.length}</Text>
+        </View>
+      </View>
+      <View style={styles.panelSubheader}>
+        <Text style={styles.panelCriteria}>10%+ in 2 min</Text>
+        <Text style={styles.panelTime}>{formatTime(rapidLastUpdate)}</Text>
+      </View>
+    </View>
+  );
+
+  const MomentumPanel = () => (
+    <View style={[styles.panel, { width: getPanelWidth() }]}>
+      <FlatList
+        data={momentumResults}
+        renderItem={renderMomentumItem}
+        keyExtractor={(item) => `mom-${item.symbol}`}
+        style={styles.panelList}
+        ListHeaderComponent={MomentumHeader}
+        stickyHeaderIndices={[0]}
+        ListEmptyComponent={
+          <View style={styles.emptyPanel}>
+            <Text style={styles.emptyText}>No alerts</Text>
+          </View>
+        }
+        showsVerticalScrollIndicator={false}
+      />
+    </View>
+  );
+
+  const RapidPanel = () => (
+    <View style={[styles.panel, { width: getPanelWidth() }]}>
+      <FlatList
+        data={rapidResults}
+        renderItem={renderRapidItem}
+        keyExtractor={(item) => item.hit_id}
+        style={styles.panelList}
+        ListHeaderComponent={RapidHeader}
+        stickyHeaderIndices={[0]}
+        ListEmptyComponent={
+          <View style={styles.emptyPanel}>
+            <Text style={styles.emptyText}>No movers</Text>
+          </View>
+        }
+        showsVerticalScrollIndicator={false}
+      />
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.titleRow}>
+          <View style={styles.titleWithIndicator}>
+            <Text style={styles.title}>📊 Dashboard</Text>
+            {isRefreshing && <Text style={styles.headerRefreshingDot}>●</Text>}
+          </View>
+          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
+            <Text style={styles.settingsButton}>⚙️</Text>
+          </TouchableOpacity>
+        </View>
+        
+        <View style={styles.marketBadge}>
+          <Text style={styles.marketText}>
+            {getMarketModeDisplay()}
+            {' • '}
+            <Text style={styles.refreshInfo}>🚀 15s • ⚡ 5s</Text>
+          </Text>
+          {marketMode === 'afterhours' && (
+            <Text style={styles.afterhoursNote}>Gap = change from 4PM close</Text>
+          )}
+        </View>
+
+        {/* Panel toggles */}
+        <View style={styles.toggleRow}>
+          <TouchableOpacity
+            style={[styles.toggleButton, showMomentum && styles.toggleActive]}
+            onPress={() => setShowMomentum(!showMomentum)}
+          >
+            <Text style={[styles.toggleText, showMomentum && styles.toggleTextActive]}>
+              🚀 ({momentumResults.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.toggleButton, showRapid && styles.toggleActive]}
+            onPress={() => setShowRapid(!showRapid)}
+          >
+            <Text style={[styles.toggleText, showRapid && styles.toggleTextActive]}>
+              ⚡ ({rapidResults.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Split Screen Panels */}
+      <View style={styles.panelsContainer}>
+        {showMomentum && <MomentumPanel />}
+        {showRapid && <RapidPanel />}
+        {!showMomentum && !showRapid && (
+          <View style={styles.noPanels}>
+            <Text style={styles.noPanelsEmoji}>👆</Text>
+            <Text style={styles.noPanelsText}>Toggle panels above</Text>
+          </View>
+        )}
+      </View>
+
+      {/* Legend */}
+      <View style={styles.legend}>
+        <Text style={styles.legendText}>
+          🔥 Hot/New  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ Fading
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#0f0f1a',
+  },
+  header: {
+    padding: 12,
+    paddingBottom: 8,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  titleWithIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#fff',
+  },
+  headerRefreshingDot: {
+    color: '#4ade80',
+    fontSize: 12,
+  },
+  settingsButton: {
+    fontSize: 20,
+    padding: 4,
+  },
+  marketBadge: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 6,
+    padding: 6,
+    marginBottom: 8,
+  },
+  marketText: {
+    color: '#888',
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  refreshInfo: {
+    color: '#4ade80',
+  },
+  afterhoursNote: {
+    color: '#f59e0b',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  toggleButton: {
+    flex: 1,
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+  },
+  toggleActive: {
+    backgroundColor: '#2a3a2a',
+    borderColor: '#4ade80',
+  },
+  toggleText: {
+    color: '#666',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  toggleTextActive: {
+    color: '#4ade80',
+  },
+  panelsContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    paddingHorizontal: 8,
+    gap: 8,
+  },
+  panel: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+    flex: 1,
+  },
+  panelHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 10,
+    paddingBottom: 6,
+    backgroundColor: '#151525',
+    borderTopLeftRadius: 11,
+    borderTopRightRadius: 11,
+  },
+  panelHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  refreshingDot: {
+    color: '#4ade80',
+    fontSize: 10,
+  },
+  panelTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#fff',
+  },
+  panelCount: {
+    fontSize: 14,
+    color: '#4ade80',
+    fontWeight: 'bold',
+  },
+  panelSubheader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: '#0f0f1a',
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4a',
+  },
+  panelCriteria: {
+    fontSize: 9,
+    color: '#666',
+  },
+  panelTime: {
+    fontSize: 9,
+    color: '#555',
+  },
+  panelList: {
+    flex: 1,
+  },
+  splitCard: {
+    padding: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4a',
+  },
+  splitCardHot: {
+    backgroundColor: '#1a1a1e',
+    borderLeftWidth: 2,
+    borderLeftColor: '#f97316',
+  },
+  splitHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  heatEmoji: {
+    fontSize: 12,
+    marginRight: 4,
+  },
+  splitSymbol: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: '#fff',
+    flex: 1,
+  },
+  splitPrice: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  splitStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingLeft: 16,
+  },
+  splitStat: {
+    fontSize: 11,
+    color: '#888',
+  },
+  splitNews: {
+    fontSize: 10,
+    marginTop: 2,
+    paddingLeft: 16,
+  },
+  positive: {
+    color: '#4ade80',
+  },
+  negative: {
+    color: '#f87171',
+  },
+  emptyPanel: {
+    padding: 20,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: '#666',
+    fontSize: 12,
+  },
+  noPanels: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noPanelsEmoji: {
+    fontSize: 36,
+    marginBottom: 8,
+  },
+  noPanelsText: {
+    color: '#666',
+    fontSize: 14,
+  },
+  legend: {
+    padding: 8,
+    alignItems: 'center',
+    backgroundColor: '#0f0f1a',
+  },
+  legendText: {
+    fontSize: 9,
+    color: '#555',
+  },
+});

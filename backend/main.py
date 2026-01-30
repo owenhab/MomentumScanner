@@ -1,0 +1,1074 @@
+"""
+Scanner API Backend
+Wraps both momentum scanner and rapid mover scanner logic.
+Accepts user's API keys per-request - keys are used transiently and never stored.
+
+Uses shared core modules for all scanner logic.
+"""
+
+from fastapi import FastAPI, HTTPException, Header, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from typing import Optional
+from datetime import datetime, timezone, timedelta
+from collections import defaultdict
+import threading
+import sys
+import os
+
+# Add parent directory to path so we can import core
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from core import (
+    MIN_PRICE, MAX_PRICE, MIN_GAP_PERCENT, MIN_RELATIVE_VOLUME, MIN_2MIN_CHANGE,
+    get_quotes, get_scan_universe, get_database_count,
+    get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
+    get_recent_news, validate_finnhub_key,
+    tradier_request,
+)
+from core.config import PRICE_HISTORY_MINUTES, PRICE_HISTORY_SECONDS
+
+app = FastAPI(title="Momentum Scanner API", version="3.6.0")  # Version bump for price history debug
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ============================================
+# CONFIGURATION
+# ============================================
+
+# Percentage move required to reset the "hot" timer
+HOT_RESET_PERCENT = 10.0
+
+# Rapid mover quality filters
+MIN_VOLUME_DELTA = 5000          # Minimum shares traded during the 2-min move
+STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
+MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (stable baseline)
+VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
+
+# ============================================
+# MODELS
+# ============================================
+
+class NewsArticle(BaseModel):
+    headline: str
+    source: str
+    time: str
+    url: str
+
+class MomentumResult(BaseModel):
+    symbol: str
+    name: str
+    price: float
+    change_5min: float
+    gap_percent: float
+    volume: int
+    relative_volume: float
+    float_shares: int
+    prev_close: float
+    first_seen: str
+    seconds_on_list: int
+    hot_price: float  # Price when last marked "hot"
+    news: list[NewsArticle] = []
+
+class RapidMoverResult(BaseModel):
+    hit_id: str  # Unique ID for this hit (allows same symbol multiple times)
+    symbol: str
+    name: str
+    price: float  # Frozen at trigger time
+    change_2min: float  # Frozen at trigger time
+    float_shares: int
+    first_seen: str
+    seconds_on_list: int
+    hot_price: float  # Price when this hit triggered
+    volume_delta: Optional[int] = None  # Frozen at trigger time
+    is_hot: bool = False  # True if this was a re-trigger
+
+class MomentumScanResponse(BaseModel):
+    success: bool
+    timestamp: str
+    market_mode: str  # 'premarket', 'market', 'afterhours', or 'closed'
+    results: list[MomentumResult]
+    error: Optional[str] = None
+
+class RapidMoverScanResponse(BaseModel):
+    success: bool
+    timestamp: str
+    market_mode: str  # Added market_mode to rapid response too
+    results: list[RapidMoverResult]
+    filtered_count: Optional[int] = None  # How many got filtered out
+    error: Optional[str] = None
+
+class HealthResponse(BaseModel):
+    status: str
+    database_stocks: int
+    market_mode: str
+
+class ValidateKeyResponse(BaseModel):
+    valid: bool
+    message: str
+
+# ============================================
+# IN-MEMORY STATE
+# ============================================
+
+# Momentum scanner tracking
+# Stores: { symbol: { "first_seen": datetime, "hot_price": float } }
+momentum_tracking: dict[str, dict] = {}
+momentum_tracking_lock = threading.Lock()
+
+price_history_5min: dict[str, list] = defaultdict(list)
+price_history_5min_lock = threading.Lock()
+
+# Rapid mover scanner tracking
+# Now stores a LIST of hits, each with frozen data at trigger time
+# Format: { hit_id: { symbol, name, price, change_2min, float_shares, volume_delta, first_seen, hot_price } }
+rapid_hits: dict[str, dict] = {}
+rapid_hits_lock = threading.Lock()
+rapid_hit_counter = 0  # Unique ID for each hit
+
+# Track last hot_price per symbol to detect re-triggers
+rapid_last_hot_price: dict[str, float] = {}
+rapid_last_hot_price_lock = threading.Lock()
+
+# How long before a symbol can re-trigger (to avoid duplicate hits on same move)
+RAPID_RETRIGGER_COOLDOWN_SECONDS = 30
+
+# Track last trigger time per symbol for cooldown
+rapid_last_trigger_time: dict[str, datetime] = {}
+rapid_last_trigger_time_lock = threading.Lock()
+
+price_history_2min: dict[str, list] = defaultdict(list)
+price_history_2min_lock = threading.Lock()
+
+# Volume tracking for rapid mover quality filter
+volume_history: dict[str, list[tuple[datetime, int]]] = defaultdict(list)
+volume_history_lock = threading.Lock()
+
+
+# ============================================
+# MOMENTUM TRACKING FUNCTIONS
+# ============================================
+
+def get_or_create_momentum_tracking(symbol: str, current_price: float) -> tuple[datetime, float, int]:
+    """
+    Get or create tracking info for a momentum stock.
+    Returns (first_seen, hot_price, seconds_on_list).
+    
+    Resets the timer if current price is HOT_RESET_PERCENT above the hot_price.
+    """
+    now = datetime.now()
+    
+    with momentum_tracking_lock:
+        if symbol not in momentum_tracking:
+            # New stock - initialize tracking
+            momentum_tracking[symbol] = {
+                "first_seen": now,
+                "hot_price": current_price
+            }
+            return now, current_price, 0
+        
+        tracking = momentum_tracking[symbol]
+        hot_price = tracking["hot_price"]
+        first_seen = tracking["first_seen"]
+        
+        # Check if stock has moved up HOT_RESET_PERCENT from hot_price
+        if hot_price > 0:
+            percent_gain = ((current_price - hot_price) / hot_price) * 100
+            
+            if percent_gain >= HOT_RESET_PERCENT:
+                # Reset the timer - stock is "hot" again
+                momentum_tracking[symbol] = {
+                    "first_seen": now,
+                    "hot_price": current_price
+                }
+                return now, current_price, 0
+        
+        # No reset - return existing tracking
+        seconds_on_list = int((now - first_seen).total_seconds())
+        return first_seen, hot_price, seconds_on_list
+
+
+def should_log_rapid_hit(symbol: str, current_price: float) -> tuple[bool, bool]:
+    """
+    Determine if we should log a new hit for this symbol.
+    
+    Returns (should_log, is_hot):
+    - should_log: True if this is a new trigger worth logging
+    - is_hot: True if this is a re-trigger (price moved +10% from last hot price)
+    """
+    global rapid_hit_counter
+    now = datetime.now()
+    
+    # Check cooldown - don't log same symbol twice within cooldown period
+    with rapid_last_trigger_time_lock:
+        last_trigger = rapid_last_trigger_time.get(symbol)
+        if last_trigger:
+            seconds_since_last = (now - last_trigger).total_seconds()
+            if seconds_since_last < RAPID_RETRIGGER_COOLDOWN_SECONDS:
+                return False, False
+    
+    # Check if this is a re-trigger (price moved +10% from last hot price)
+    is_hot = False
+    with rapid_last_hot_price_lock:
+        last_hot_price = rapid_last_hot_price.get(symbol)
+        if last_hot_price and last_hot_price > 0:
+            percent_gain = ((current_price - last_hot_price) / last_hot_price) * 100
+            if percent_gain >= HOT_RESET_PERCENT:
+                is_hot = True  # This is a re-trigger
+            elif percent_gain < HOT_RESET_PERCENT:
+                # Price hasn't moved enough from last hot price - don't log new hit
+                # unless this is the first time we're seeing it (last_hot_price would be None)
+                return False, False
+    
+    return True, is_hot
+
+
+def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float, 
+                   float_shares: int, volume_delta: int, is_hot: bool) -> str:
+    """
+    Log a new rapid mover hit with frozen data.
+    Returns the hit_id.
+    """
+    global rapid_hit_counter
+    now = datetime.now()
+    
+    with rapid_hits_lock:
+        rapid_hit_counter += 1
+        hit_id = f"{symbol}_{rapid_hit_counter}"
+        
+        rapid_hits[hit_id] = {
+            "symbol": symbol,
+            "name": name,
+            "price": price,
+            "change_2min": change_2min,
+            "float_shares": float_shares,
+            "volume_delta": volume_delta,
+            "first_seen": now,
+            "is_hot": is_hot
+        }
+    
+    # Update last hot price and trigger time
+    with rapid_last_hot_price_lock:
+        rapid_last_hot_price[symbol] = price
+    
+    with rapid_last_trigger_time_lock:
+        rapid_last_trigger_time[symbol] = now
+    
+    return hit_id
+
+
+# ============================================
+# PRICE HISTORY FUNCTIONS
+# ============================================
+
+def record_price_5min(symbol: str, price: float):
+    """Record price for 5-min change calculation."""
+    if not price or price <= 0:
+        return
+    
+    now = datetime.now()
+    cutoff = now - timedelta(minutes=PRICE_HISTORY_MINUTES + 1)
+    
+    with price_history_5min_lock:
+        price_history_5min[symbol].append((now, price))
+        price_history_5min[symbol] = [
+            (ts, p) for ts, p in price_history_5min[symbol] if ts > cutoff
+        ]
+
+
+def get_5min_change(symbol: str, current_price: float) -> float:
+    """Calculate 5-min percentage change."""
+    if not current_price or current_price <= 0:
+        return 0.0
+    
+    now = datetime.now()
+    target_time = now - timedelta(minutes=PRICE_HISTORY_MINUTES)
+    
+    with price_history_5min_lock:
+        history = price_history_5min.get(symbol, [])
+        if not history:
+            return 0.0
+        
+        oldest_price = None
+        oldest_time = now
+        
+        for ts, price in history:
+            if ts <= target_time and (oldest_price is None or ts > oldest_time):
+                oldest_price = price
+                oldest_time = ts
+        
+        if oldest_price is None and history:
+            oldest_time, oldest_price = history[0]
+        
+        if oldest_price and oldest_price > 0:
+            return ((current_price - oldest_price) / oldest_price) * 100
+        
+        return 0.0
+
+
+def record_price_2min(symbol: str, price: float):
+    """Record price for 2-min change calculation."""
+    if not price or price <= 0:
+        return
+    
+    now = datetime.now()
+    cutoff = now - timedelta(seconds=PRICE_HISTORY_SECONDS)
+    
+    with price_history_2min_lock:
+        price_history_2min[symbol].append((now, price))
+        price_history_2min[symbol] = [
+            (ts, p) for ts, p in price_history_2min[symbol] if ts > cutoff
+        ]
+
+
+def get_2min_change(symbol: str, current_price: float) -> float:
+    """
+    Calculate percentage change from the lowest price in the last 2 minutes.
+    
+    This triggers immediately when threshold is met - doesn't wait for full 2 mins.
+    We look for the best entry point (lowest price) in the window and calculate
+    the gain from there to current price.
+    """
+    if not current_price or current_price <= 0:
+        return 0.0
+    
+    now = datetime.now()
+    window_start = now - timedelta(seconds=120)
+    
+    with price_history_2min_lock:
+        history = price_history_2min.get(symbol, [])
+        if not history:
+            return 0.0
+        
+        # Get all prices within the 2-minute window
+        prices_in_window = [
+            price for ts, price in history 
+            if ts >= window_start and price > 0
+        ]
+        
+        if not prices_in_window:
+            return 0.0
+        
+        # Find the lowest price in the window (best entry point)
+        min_price = min(prices_in_window)
+        
+        if min_price <= 0:
+            return 0.0
+        
+        # Calculate gain from lowest point to current price
+        return ((current_price - min_price) / min_price) * 100
+
+
+# ============================================
+# RAPID MOVER QUALITY FILTERS
+# ============================================
+
+def record_volume(symbol: str, cumulative_volume: int):
+    """Record cumulative volume for volume delta calculation."""
+    if cumulative_volume is None or cumulative_volume <= 0:
+        return
+    
+    now = datetime.now()
+    cutoff = now - timedelta(seconds=VOLUME_HISTORY_SECONDS)
+    
+    with volume_history_lock:
+        volume_history[symbol].append((now, cumulative_volume))
+        volume_history[symbol] = [
+            (ts, vol) for ts, vol in volume_history[symbol] if ts > cutoff
+        ]
+
+
+def get_volume_delta(symbol: str, lookback_seconds: int = 120) -> int:
+    """
+    Calculate shares traded over the lookback period.
+    Returns difference between current and past cumulative volume.
+    """
+    now = datetime.now()
+    target_time = now - timedelta(seconds=lookback_seconds)
+    
+    with volume_history_lock:
+        history = volume_history.get(symbol, [])
+        
+        if len(history) < 2:
+            return 0
+        
+        current_volume = history[-1][1]
+        
+        # Find volume closest to target time
+        old_volume = None
+        best_time_diff = float('inf')
+        
+        for ts, vol in history:
+            time_diff = abs((ts - target_time).total_seconds())
+            if time_diff < best_time_diff:
+                best_time_diff = time_diff
+                old_volume = vol
+        
+        if old_volume and best_time_diff < 45:
+            return current_volume - old_volume
+        
+        return 0
+
+
+def check_pre_spike_stability(symbol: str) -> tuple[bool, float]:
+    """
+    Check if the stock had a stable baseline before the current move.
+    
+    Looks at price range from 120-180 seconds ago (before the 2-min spike window).
+    Returns (is_stable, range_pct).
+    """
+    now = datetime.now()
+    
+    # Check prices from 120-180 seconds ago (before current 2-min window)
+    window_start = now - timedelta(seconds=180)
+    window_end = now - timedelta(seconds=120)
+    
+    with price_history_2min_lock:
+        history = price_history_2min.get(symbol, [])
+        
+        if not history:
+            return True, 0.0  # No history, allow it
+        
+        pre_spike_prices = [
+            price for ts, price in history 
+            if window_start <= ts <= window_end
+        ]
+        
+        if len(pre_spike_prices) < 3:
+            return True, 0.0  # Not enough data, allow it
+        
+        min_price = min(pre_spike_prices)
+        max_price = max(pre_spike_prices)
+        avg_price = sum(pre_spike_prices) / len(pre_spike_prices)
+        
+        if avg_price <= 0:
+            return True, 0.0
+        
+        range_pct = ((max_price - min_price) / avg_price) * 100
+        is_stable = range_pct <= MAX_PRE_SPIKE_RANGE_PCT
+        
+        return is_stable, round(range_pct, 2)
+
+
+# ============================================
+# ENDPOINTS
+# ============================================
+
+@app.get("/health", response_model=HealthResponse)
+async def health_check():
+    """Check API health and database status."""
+    return HealthResponse(
+        status="healthy",
+        database_stocks=get_database_count(),
+        market_mode=get_market_mode()
+    )
+
+
+@app.get("/scan", response_model=MomentumScanResponse)
+async def run_momentum_scan(
+    x_tradier_key: str = Header(..., description="User's Tradier API key"),
+    x_finnhub_key: Optional[str] = Header(None, description="User's Finnhub API key"),
+    min_5min_change: float = Query(0.0, description="Min 5-min % change filter"),
+    require_news: bool = Query(False, description="Only return stocks with news")
+):
+    """
+    Run MOMENTUM scan - Gap 20%+, RelVol 5x+, Float <10M.
+    
+    Gap calculation varies by session:
+    - Premarket: Gap from yesterday's close (prevclose)
+    - Market hours: Gap from yesterday's close (prevclose)  
+    - After-hours: Gap from TODAY'S 4PM close (last)
+    
+    This ensures after-hours shows actual after-hours movement,
+    not the gap from yesterday.
+    
+    Hotness tracking:
+    - Timer starts when stock first meets criteria
+    - Timer resets if stock moves +10% from its "hot price"
+    
+    Works during premarket, market hours, and after-hours sessions.
+    """
+    try:
+        universe = get_scan_universe()
+        
+        if not universe:
+            return MomentumScanResponse(
+                success=False,
+                timestamp=datetime.now().isoformat(),
+                market_mode=get_market_mode(),
+                results=[],
+                error="No stocks in database."
+            )
+        
+        market_mode = get_market_mode()
+        
+        # Filter to stocks with avg_volume (needed for relative volume calc)
+        # Note: We no longer require prev_close from database since we use Tradier's live value
+        symbols_with_volume = [
+            s for s, info in universe.items() 
+            if info['avg_volume']
+        ]
+        
+        if not symbols_with_volume:
+            return MomentumScanResponse(
+                success=False,
+                timestamp=datetime.now().isoformat(),
+                market_mode=market_mode,
+                results=[],
+                error="No stocks with volume data. Run build_float_database.py refresh."
+            )
+        
+        # Get quotes in batches
+        all_quotes = {}
+        for i in range(0, len(symbols_with_volume), 100):
+            chunk = symbols_with_volume[i:i+100]
+            chunk_quotes = get_quotes(chunk, x_tradier_key)
+            all_quotes.update(chunk_quotes)
+        
+        results = []
+        now = datetime.now()
+        
+        for symbol in symbols_with_volume:
+            quote = all_quotes.get(symbol)
+            if not quote:
+                continue
+            
+            stock_info = universe[symbol]
+            price = quote["price"]
+            volume = quote["volume"]
+            
+            if not price or price <= 0:
+                continue
+            
+            if price < MIN_PRICE or price > MAX_PRICE:
+                continue
+            
+            # ============================================
+            # GAP CALCULATION - Different reference by session
+            # ============================================
+            # Premarket/Market: Gap from yesterday's close (prevclose)
+            # After-hours: Gap from TODAY'S 4PM close (last)
+            #
+            # This ensures after-hours shows actual after-hours movement,
+            # not the gap from yesterday.
+            
+            if market_mode == 'afterhours':
+                # After-hours: compare to today's 4 PM close
+                reference_price = quote.get('last')
+                if not reference_price or reference_price <= 0:
+                    continue
+            else:
+                # Premarket/Market: compare to yesterday's close
+                reference_price = quote.get('prevclose')
+                if not reference_price or reference_price <= 0:
+                    # Fallback to database only if Tradier doesn't have it (rare)
+                    reference_price = stock_info.get('prev_close')
+                    if not reference_price or reference_price <= 0:
+                        continue
+            
+            gap_percent = ((price - reference_price) / reference_price) * 100
+            if gap_percent < MIN_GAP_PERCENT:
+                continue
+            
+            avg_vol = stock_info['avg_volume']
+            relative_volume = volume / avg_vol if avg_vol > 0 else 0
+            if relative_volume < MIN_RELATIVE_VOLUME:
+                continue
+            
+            record_price_5min(symbol, price)
+            change_5min = get_5min_change(symbol, price)
+            
+            if min_5min_change > 0 and change_5min < min_5min_change:
+                continue
+            
+            news = []
+            if x_finnhub_key:
+                news_data = get_recent_news(symbol, x_finnhub_key)
+                news = [NewsArticle(
+                    headline=n['headline'],
+                    source=n['source'],
+                    time=n['time'].isoformat() if hasattr(n['time'], 'isoformat') else str(n['time']),
+                    url=n['url']
+                ) for n in news_data]
+            
+            if require_news and not news:
+                continue
+            
+            # Get tracking info (with potential hot reset)
+            first_seen, hot_price, seconds_on_list = get_or_create_momentum_tracking(symbol, price)
+            
+            results.append(MomentumResult(
+                symbol=symbol,
+                name=stock_info['name'],
+                price=price,
+                change_5min=round(change_5min, 2),
+                gap_percent=round(gap_percent, 2),
+                volume=volume,
+                relative_volume=round(relative_volume, 1),
+                float_shares=stock_info['float_shares'],
+                prev_close=reference_price,  # Shows the reference used (prevclose or today's close)
+                first_seen=first_seen.isoformat(),
+                seconds_on_list=seconds_on_list,
+                hot_price=round(hot_price, 4),
+                news=news
+            ))
+        
+        # Sort by gap_percent descending (leading gaper at top)
+        results.sort(key=lambda x: x.gap_percent, reverse=True)
+        
+        # Cleanup old entries that no longer meet criteria
+        current_symbols = {r.symbol for r in results}
+        with momentum_tracking_lock:
+            for symbol in list(momentum_tracking.keys()):
+                if symbol not in current_symbols:
+                    tracking = momentum_tracking[symbol]
+                    if (now - tracking["first_seen"]).total_seconds() > 600:
+                        del momentum_tracking[symbol]
+        
+        return MomentumScanResponse(
+            success=True,
+            timestamp=now.isoformat(),
+            market_mode=market_mode,
+            results=results
+        )
+        
+    except Exception as e:
+        return MomentumScanResponse(
+            success=False,
+            timestamp=datetime.now().isoformat(),
+            market_mode=get_market_mode(),
+            results=[],
+            error=str(e)
+        )
+
+
+@app.get("/rapid", response_model=RapidMoverScanResponse)
+async def run_rapid_mover_scan(
+    x_tradier_key: str = Header(..., description="User's Tradier API key"),
+    min_2min_change: float = Query(10.0, description="Min 2-min % change"),
+    min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
+    require_stability: bool = Query(True, description="Require stable baseline for new entries")
+):
+    """
+    Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
+    
+    Each trigger is logged as a separate "hit" with frozen data.
+    The same symbol can appear multiple times if it re-triggers.
+    All hits persist indefinitely for review.
+    
+    Quality filters (for NEW entries only):
+    - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
+    - require_stability: Check for stable baseline before spike (default True)
+    
+    NOTE: No price filter - catches moves at ANY price level.
+    This differs from momentum scanner which uses $0.50-$15 range.
+    
+    Works during premarket, market hours, and after-hours sessions.
+    """
+    try:
+        universe = get_scan_universe()
+        market_mode = get_market_mode()
+        
+        if not universe:
+            return RapidMoverScanResponse(
+                success=False,
+                timestamp=datetime.now().isoformat(),
+                market_mode=market_mode,
+                results=[],
+                error="No stocks in database."
+            )
+        
+        symbols = list(universe.keys())
+        
+        all_quotes = {}
+        for i in range(0, len(symbols), 100):
+            chunk = symbols[i:i+100]
+            chunk_quotes = get_quotes(chunk, x_tradier_key)
+            all_quotes.update(chunk_quotes)
+        
+        filtered_count = 0
+        now = datetime.now()
+        
+        # Check each symbol for new triggers
+        for symbol, stock_info in universe.items():
+            quote = all_quotes.get(symbol)
+            if not quote:
+                continue
+            
+            price = quote["price"]
+            volume = quote.get("volume", 0)
+            
+            if not price or price <= 0:
+                continue
+            
+            # NOTE: No price filter for rapid scanner - we want to catch moves at ANY price
+            # The momentum scanner still uses MIN_PRICE/MAX_PRICE for gap plays
+            
+            # Record price and volume history
+            record_price_2min(symbol, price)
+            record_volume(symbol, volume)
+            
+            # Calculate 2-min change
+            change_2min = get_2min_change(symbol, price)
+            
+            # Check threshold
+            if abs(change_2min) < min_2min_change:
+                continue
+            
+            # Check if we should log this as a new hit
+            should_log, is_hot = should_log_rapid_hit(symbol, price)
+            
+            if not should_log:
+                continue
+            
+            # Get volume delta
+            volume_delta = get_volume_delta(symbol, lookback_seconds=120)
+            
+            # Apply quality filters for brand new symbols (not re-triggers)
+            if not is_hot:
+                # Check if this symbol has ever triggered before
+                with rapid_last_hot_price_lock:
+                    ever_triggered = symbol in rapid_last_hot_price
+                
+                if not ever_triggered:
+                    # Brand new symbol - apply filters
+                    if volume_delta < min_volume_delta:
+                        filtered_count += 1
+                        continue
+                    
+                    if require_stability:
+                        is_stable, pre_spike_range = check_pre_spike_stability(symbol)
+                        if not is_stable:
+                            filtered_count += 1
+                            continue
+            
+            # Log the hit with frozen data
+            log_rapid_hit(
+                symbol=symbol,
+                name=stock_info['name'],
+                price=price,
+                change_2min=change_2min,
+                float_shares=stock_info['float_shares'],
+                volume_delta=volume_delta,
+                is_hot=is_hot
+            )
+        
+        # Build results from all stored hits
+        results = []
+        with rapid_hits_lock:
+            for hit_id, hit_data in rapid_hits.items():
+                first_seen = hit_data["first_seen"]
+                seconds_on_list = int((now - first_seen).total_seconds())
+                
+                # is_hot fades after 10 seconds
+                is_hot = hit_data["is_hot"] and seconds_on_list < 10
+                
+                results.append(RapidMoverResult(
+                    hit_id=hit_id,
+                    symbol=hit_data["symbol"],
+                    name=hit_data["name"],
+                    price=hit_data["price"],
+                    change_2min=round(hit_data["change_2min"], 2),
+                    float_shares=hit_data["float_shares"],
+                    first_seen=first_seen.isoformat(),
+                    seconds_on_list=seconds_on_list,
+                    hot_price=round(hit_data["price"], 4),
+                    volume_delta=hit_data["volume_delta"],
+                    is_hot=is_hot
+                ))
+        
+        # Sort: hot hits first, then by first_seen (newest first)
+        # Using negative tuple: (is_hot descending, first_seen descending)
+        results.sort(key=lambda x: (x.is_hot, x.first_seen), reverse=True)
+        
+        return RapidMoverScanResponse(
+            success=True,
+            timestamp=now.isoformat(),
+            market_mode=market_mode,
+            results=results,
+            filtered_count=filtered_count
+        )
+        
+    except Exception as e:
+        return RapidMoverScanResponse(
+            success=False,
+            timestamp=datetime.now().isoformat(),
+            market_mode=get_market_mode(),
+            results=[],
+            error=str(e)
+        )
+
+
+@app.get("/validate-key")
+async def validate_tradier_key(x_tradier_key: str = Header(...)):
+    """Validate that a Tradier API key works."""
+    try:
+        tradier_request("/markets/quotes", {"symbols": "AAPL"}, x_tradier_key)
+        return ValidateKeyResponse(valid=True, message="Tradier API key is valid")
+    except Exception as e:
+        if "Invalid" in str(e) or "401" in str(e):
+            return ValidateKeyResponse(valid=False, message="Invalid Tradier API key")
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/validate-finnhub")
+async def validate_finnhub(x_finnhub_key: str = Header(...)):
+    """Validate that a Finnhub API key works."""
+    is_valid, message = validate_finnhub_key(x_finnhub_key)
+    return ValidateKeyResponse(valid=is_valid, message=message)
+
+
+@app.get("/universe")
+async def get_universe_info():
+    """Get list of all symbols in the scan universe."""
+    universe = get_scan_universe()
+    symbols_list = list(universe.keys())
+    return {
+        "count": len(universe),
+        "symbols": symbols_list[:100],
+        "note": f"Full universe of {len(universe)} symbols used in scans"
+    }
+
+
+@app.get("/market-status")
+async def get_market_status():
+    """Get current market mode and time info."""
+    now_utc = datetime.now(timezone.utc)
+    et_offset = timedelta(hours=-5)
+    now_et = now_utc + et_offset
+    
+    market_mode = get_market_mode()
+    
+    # Session descriptions
+    session_info = {
+        'premarket': 'Pre-market session (4:00 AM - 9:30 AM ET)',
+        'market': 'Regular market hours (9:30 AM - 4:00 PM ET)',
+        'afterhours': 'After-hours session (4:00 PM - 8:00 PM ET)',
+        'closed': 'Market closed (8:00 PM - 4:00 AM ET)'
+    }
+    
+    return {
+        "market_mode": market_mode,
+        "session_description": session_info.get(market_mode, "Unknown"),
+        "time_et": now_et.strftime("%H:%M:%S"),
+        "time_utc": now_utc.strftime("%H:%M:%S"),
+        "extended_hours_active": market_mode in ('premarket', 'afterhours'),
+        "note": "Gap calculated from Tradier's LIVE prevclose. Extended hours use bid price."
+    }
+
+
+@app.get("/tracking-stats")
+async def get_tracking_stats():
+    """Debug endpoint to see current tracking state."""
+    with momentum_tracking_lock:
+        momentum_count = len(momentum_tracking)
+        momentum_symbols = list(momentum_tracking.keys())[:10]
+    
+    with rapid_hits_lock:
+        rapid_hit_count = len(rapid_hits)
+        recent_hits = sorted(
+            rapid_hits.items(), 
+            key=lambda x: x[1]["first_seen"], 
+            reverse=True
+        )[:10]
+        rapid_sample = [
+            f"{h[1]['symbol']} @ {h[1]['first_seen'].strftime('%H:%M:%S')}" 
+            for h in recent_hits
+        ]
+    
+    with rapid_last_hot_price_lock:
+        unique_symbols = len(rapid_last_hot_price)
+    
+    return {
+        "momentum_tracked": momentum_count,
+        "momentum_sample": momentum_symbols,
+        "rapid_total_hits": rapid_hit_count,
+        "rapid_unique_symbols": unique_symbols,
+        "rapid_recent_hits": rapid_sample,
+        "hot_reset_threshold": f"{HOT_RESET_PERCENT}%",
+        "retrigger_cooldown_seconds": RAPID_RETRIGGER_COOLDOWN_SECONDS,
+        "rapid_filters": {
+            "min_volume_delta": MIN_VOLUME_DELTA,
+            "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
+            "stability_window_seconds": STABILITY_WINDOW_SECONDS
+        }
+    }
+
+
+# ============================================
+# DEBUG ENDPOINTS
+# ============================================
+
+@app.get("/debug/quote/{symbol}")
+async def debug_quote(
+    symbol: str,
+    x_tradier_key: str = Header(..., description="User's Tradier API key")
+):
+    """
+    Debug endpoint to see raw quote data for a symbol.
+    Useful for verifying the extended hours fix and gap calculation.
+    
+    Shows:
+    - Raw data from Tradier
+    - Processed data after extended hours fix
+    - Which price source is being used
+    - Which reference is used for gap (prevclose vs today's close)
+    """
+    try:
+        symbol = symbol.upper()
+        
+        # Get processed quote (with extended hours fix applied)
+        quotes = get_quotes([symbol], x_tradier_key)
+        processed_quote = quotes.get(symbol)
+        
+        if not processed_quote:
+            return {"error": f"No quote found for {symbol}"}
+        
+        # Get raw quote from Tradier for comparison
+        raw_data = tradier_request("/markets/quotes", {"symbols": symbol}, x_tradier_key)
+        raw_quote = raw_data.get("quotes", {}).get("quote", {})
+        
+        market_mode = get_market_mode()
+        
+        # Check database value too
+        universe = get_scan_universe()
+        db_info = universe.get(symbol, {})
+        
+        # Determine price source
+        price_source = "unknown"
+        if processed_quote["price"] == raw_quote.get("bid"):
+            price_source = "bid (extended hours fix)"
+        elif processed_quote["price"] == raw_quote.get("last"):
+            price_source = "last"
+        
+        # Determine gap reference based on market mode
+        if market_mode == 'afterhours':
+            gap_reference = processed_quote.get("last")  # Today's 4 PM close
+            gap_reference_name = "last (today's 4PM close)"
+        else:
+            gap_reference = processed_quote.get("prevclose")  # Yesterday's close
+            gap_reference_name = "prevclose (yesterday's close)"
+        
+        # Calculate gap using the correct reference
+        gap = None
+        if gap_reference and gap_reference > 0:
+            gap = ((processed_quote["price"] - gap_reference) / gap_reference) * 100
+        
+        return {
+            "symbol": symbol,
+            "market_mode": market_mode,
+            "processed_quote": {
+                "price": processed_quote["price"],
+                "last": processed_quote.get("last"),
+                "prevclose": processed_quote["prevclose"],
+                "bid": processed_quote["bid"],
+                "ask": processed_quote["ask"],
+                "volume": processed_quote["volume"],
+            },
+            "raw_from_tradier": {
+                "last": raw_quote.get("last"),
+                "prevclose": raw_quote.get("prevclose"),
+                "bid": raw_quote.get("bid"),
+                "ask": raw_quote.get("ask"),
+                "volume": raw_quote.get("volume"),
+            },
+            "database_values": {
+                "prev_close": db_info.get("prev_close"),
+                "avg_volume": db_info.get("avg_volume"),
+                "float_shares": db_info.get("float_shares"),
+            },
+            "analysis": {
+                "price_source": price_source,
+                "gap_reference": gap_reference_name,
+                "gap_reference_value": gap_reference,
+                "calculated_gap": round(gap, 2) if gap else None,
+                "passes_20pct_gap": gap >= 20 if gap else False,
+            }
+        }
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.get("/debug/price-history/{symbol}")
+async def debug_price_history(symbol: str):
+    """
+    Debug endpoint to see price history state for a symbol.
+    Use this when a stock should have triggered but didn't.
+    
+    Shows:
+    - Current price history entries
+    - Volume history entries
+    - Overall tracking stats (memory usage indicators)
+    """
+    symbol = symbol.upper()
+    now = datetime.now()
+    
+    with price_history_2min_lock:
+        history = price_history_2min.get(symbol, [])
+        history_data = [
+            {"time": ts.strftime("%H:%M:%S"), "price": p, "age_seconds": int((now - ts).total_seconds())}
+            for ts, p in history
+        ]
+    
+    with volume_history_lock:
+        vol_history = volume_history.get(symbol, [])
+        vol_data = [
+            {"time": ts.strftime("%H:%M:%S"), "volume": v, "age_seconds": int((now - ts).total_seconds())}
+            for ts, v in vol_history
+        ]
+    
+    # Calculate what 2min change would be right now
+    current_2min_change = None
+    if history_data:
+        prices_in_window = [h["price"] for h in history_data if h["age_seconds"] <= 120]
+        if prices_in_window:
+            min_price = min(prices_in_window)
+            current_price = history_data[-1]["price"] if history_data else 0
+            if min_price > 0:
+                current_2min_change = round(((current_price - min_price) / min_price) * 100, 2)
+    
+    # Check rapid tracking state for this symbol
+    with rapid_last_hot_price_lock:
+        last_hot_price = rapid_last_hot_price.get(symbol)
+    
+    with rapid_last_trigger_time_lock:
+        last_trigger = rapid_last_trigger_time.get(symbol)
+        last_trigger_str = last_trigger.strftime("%H:%M:%S") if last_trigger else None
+        seconds_since_trigger = int((now - last_trigger).total_seconds()) if last_trigger else None
+    
+    return {
+        "symbol": symbol,
+        "price_history_count": len(history_data),
+        "price_history": history_data[-20:],  # Last 20 entries
+        "volume_history_count": len(vol_data),
+        "volume_history": vol_data[-10:],
+        "calculated_2min_change": current_2min_change,
+        "rapid_tracking": {
+            "last_hot_price": last_hot_price,
+            "last_trigger_time": last_trigger_str,
+            "seconds_since_last_trigger": seconds_since_trigger,
+            "in_cooldown": seconds_since_trigger is not None and seconds_since_trigger < RAPID_RETRIGGER_COOLDOWN_SECONDS,
+        },
+        "global_stats": {
+            "total_symbols_with_price_history": len(price_history_2min),
+            "total_symbols_with_volume_history": len(volume_history),
+            "total_rapid_hits": len(rapid_hits),
+            "total_hot_prices_tracked": len(rapid_last_hot_price),
+            "total_trigger_times_tracked": len(rapid_last_trigger_time),
+        }
+    }
+
+
+# ============================================
+# RUN SERVER
+# ============================================
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
