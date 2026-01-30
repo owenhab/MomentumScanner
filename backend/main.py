@@ -25,10 +25,16 @@ from core import (
     get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
     get_recent_news, validate_finnhub_key,
     tradier_request,
+    # Proven movers
+    init_proven_movers_table,
+    get_proven_movers,
+    add_proven_mover,
+    cleanup_proven_movers,
+    get_proven_movers_stats,
 )
 from core.config import PRICE_HISTORY_MINUTES, PRICE_HISTORY_SECONDS
 
-app = FastAPI(title="Momentum Scanner API", version="3.6.0")  # Version bump for price history debug
+app = FastAPI(title="Momentum Scanner API", version="3.7.0")  # Version bump for proven movers
 
 app.add_middleware(
     CORSMiddleware,
@@ -37,6 +43,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Initialize proven movers table on startup
+init_proven_movers_table()
 
 # ============================================
 # CONFIGURATION
@@ -50,6 +59,10 @@ MIN_VOLUME_DELTA = 5000          # Minimum shares traded during the 2-min move
 STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
 MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (stable baseline)
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
+
+# Proven movers configuration
+PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
+PROVEN_MOVER_CLEANUP_DAYS = 30     # Remove after 30 days of inactivity
 
 # ============================================
 # MODELS
@@ -74,6 +87,7 @@ class MomentumResult(BaseModel):
     first_seen: str
     seconds_on_list: int
     hot_price: float  # Price when last marked "hot"
+    is_proven_mover: bool = False  # True if this stock has triggered before
     news: list[NewsArticle] = []
 
 class RapidMoverResult(BaseModel):
@@ -94,6 +108,7 @@ class MomentumScanResponse(BaseModel):
     timestamp: str
     market_mode: str  # 'premarket', 'market', 'afterhours', or 'closed'
     results: list[MomentumResult]
+    proven_movers_count: Optional[int] = None  # How many proven movers in universe
     error: Optional[str] = None
 
 class RapidMoverScanResponse(BaseModel):
@@ -478,7 +493,7 @@ async def run_momentum_scan(
     require_news: bool = Query(False, description="Only return stocks with news")
 ):
     """
-    Run MOMENTUM scan - Gap 20%+, RelVol 5x+, Float <10M.
+    Run MOMENTUM scan - Gap 20%+, RelVol 5x+ (3x for proven movers), Float <10M.
     
     Gap calculation varies by session:
     - Premarket: Gap from yesterday's close (prevclose)
@@ -491,6 +506,11 @@ async def run_momentum_scan(
     Hotness tracking:
     - Timer starts when stock first meets criteria
     - Timer resets if stock moves +10% from its "hot price"
+    
+    Proven Movers:
+    - Stocks that have triggered before get a relaxed RVOL threshold (3x vs 5x)
+    - This helps catch repeat runners whose avg_volume got inflated by previous spikes
+    - Proven mover status expires after 30 days of inactivity
     
     Works during premarket, market hours, and after-hours sessions.
     """
@@ -530,6 +550,9 @@ async def run_momentum_scan(
             chunk = symbols_with_volume[i:i+100]
             chunk_quotes = get_quotes(chunk, x_tradier_key)
             all_quotes.update(chunk_quotes)
+        
+        # Get proven movers set (cached for this request)
+        proven_movers = get_proven_movers()
         
         results = []
         now = datetime.now()
@@ -578,7 +601,16 @@ async def run_momentum_scan(
             
             avg_vol = stock_info['avg_volume']
             relative_volume = volume / avg_vol if avg_vol > 0 else 0
-            if relative_volume < MIN_RELATIVE_VOLUME:
+            
+            # ============================================
+            # PROVEN MOVERS - Relaxed RVOL threshold
+            # ============================================
+            # Stocks that have triggered before get a lower threshold (3x vs 5x)
+            # This helps catch repeat runners whose avg_volume got inflated
+            is_proven = symbol in proven_movers
+            rvol_threshold = PROVEN_MOVER_RVOL_THRESHOLD if is_proven else MIN_RELATIVE_VOLUME
+            
+            if relative_volume < rvol_threshold:
                 continue
             
             record_price_5min(symbol, price)
@@ -603,6 +635,9 @@ async def run_momentum_scan(
             # Get tracking info (with potential hot reset)
             first_seen, hot_price, seconds_on_list = get_or_create_momentum_tracking(symbol, price)
             
+            # Track as proven mover (will update last_triggered if already exists)
+            add_proven_mover(symbol)
+            
             results.append(MomentumResult(
                 symbol=symbol,
                 name=stock_info['name'],
@@ -616,6 +651,7 @@ async def run_momentum_scan(
                 first_seen=first_seen.isoformat(),
                 seconds_on_list=seconds_on_list,
                 hot_price=round(hot_price, 4),
+                is_proven_mover=is_proven,
                 news=news
             ))
         
@@ -631,11 +667,15 @@ async def run_momentum_scan(
                     if (now - tracking["first_seen"]).total_seconds() > 600:
                         del momentum_tracking[symbol]
         
+        # Cleanup stale proven movers (runs quickly, just a DELETE query)
+        cleanup_proven_movers(PROVEN_MOVER_CLEANUP_DAYS)
+        
         return MomentumScanResponse(
             success=True,
             timestamp=now.isoformat(),
             market_mode=market_mode,
-            results=results
+            results=results,
+            proven_movers_count=len(proven_movers)
         )
         
     except Exception as e:
@@ -960,6 +1000,10 @@ async def debug_quote(
         if gap_reference and gap_reference > 0:
             gap = ((processed_quote["price"] - gap_reference) / gap_reference) * 100
         
+        # Check proven mover status
+        proven_movers = get_proven_movers()
+        is_proven = symbol in proven_movers
+        
         return {
             "symbol": symbol,
             "market_mode": market_mode,
@@ -982,6 +1026,10 @@ async def debug_quote(
                 "prev_close": db_info.get("prev_close"),
                 "avg_volume": db_info.get("avg_volume"),
                 "float_shares": db_info.get("float_shares"),
+            },
+            "proven_mover_status": {
+                "is_proven_mover": is_proven,
+                "rvol_threshold": PROVEN_MOVER_RVOL_THRESHOLD if is_proven else MIN_RELATIVE_VOLUME,
             },
             "analysis": {
                 "price_source": price_source,
@@ -1062,6 +1110,30 @@ async def debug_price_history(symbol: str):
             "total_hot_prices_tracked": len(rapid_last_hot_price),
             "total_trigger_times_tracked": len(rapid_last_trigger_time),
         }
+    }
+
+
+@app.get("/debug/proven-movers")
+async def debug_proven_movers():
+    """
+    Debug endpoint to see the proven movers list.
+    
+    Proven movers are stocks that have previously triggered the momentum scanner.
+    They get a relaxed RVOL threshold (3x instead of 5x) to catch repeat runners
+    whose avg_volume got inflated by previous spikes.
+    """
+    movers = get_proven_movers_stats()
+    proven_set = get_proven_movers()
+    
+    return {
+        "count": len(movers),
+        "config": {
+            "rvol_threshold_normal": MIN_RELATIVE_VOLUME,
+            "rvol_threshold_proven": PROVEN_MOVER_RVOL_THRESHOLD,
+            "cleanup_days": PROVEN_MOVER_CLEANUP_DAYS,
+        },
+        "proven_movers": movers[:50],  # Limit to 50 for readability
+        "note": f"Showing {min(len(movers), 50)} of {len(movers)} proven movers"
     }
 
 

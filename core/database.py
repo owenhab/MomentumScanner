@@ -4,7 +4,7 @@ Handles all SQLite operations for storing and retrieving stock data.
 """
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 
 from .config import DATABASE_PATH, MAX_FLOAT
@@ -269,3 +269,144 @@ def print_database_summary():
     for symbol, name, float_shares in stocks[:20]:
         name_truncated = (name[:27] + '...') if name and len(name) > 30 else (name or '')
         print(f"{symbol:<10} {name_truncated:<30} {float_shares:>15,}")
+
+
+def get_database_connection():
+    """Get a raw database connection for advanced queries."""
+    return sqlite3.connect(get_db_path())
+
+
+# ============================================
+# PROVEN MOVERS (Repeat Runners)
+# ============================================
+
+def init_proven_movers_table():
+    """Create the proven_movers table if it doesn't exist."""
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS proven_movers (
+            symbol TEXT PRIMARY KEY,
+            first_triggered TEXT,
+            last_triggered TEXT,
+            trigger_count INTEGER DEFAULT 1
+        )
+    """)
+    
+    conn.commit()
+    conn.close()
+
+
+def is_proven_mover(symbol: str) -> bool:
+    """Check if a symbol is in the proven movers list."""
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT 1 FROM proven_movers WHERE symbol = ?", (symbol,))
+    result = cursor.fetchone()
+    
+    conn.close()
+    return result is not None
+
+
+def get_proven_movers() -> set:
+    """Get all proven mover symbols as a set for fast lookup."""
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return set()
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT symbol FROM proven_movers")
+    symbols = {row[0] for row in cursor.fetchall()}
+    
+    conn.close()
+    return symbols
+
+
+def add_proven_mover(symbol: str):
+    """Add or update a symbol in the proven movers list."""
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    now = datetime.now().isoformat()
+    
+    # Try to update existing entry
+    cursor.execute("""
+        UPDATE proven_movers 
+        SET last_triggered = ?, trigger_count = trigger_count + 1
+        WHERE symbol = ?
+    """, (now, symbol))
+    
+    # If no row was updated, insert new entry
+    if cursor.rowcount == 0:
+        cursor.execute("""
+            INSERT INTO proven_movers (symbol, first_triggered, last_triggered, trigger_count)
+            VALUES (?, ?, ?, 1)
+        """, (symbol, now, now))
+    
+    conn.commit()
+    conn.close()
+
+
+def cleanup_proven_movers(days_inactive: int = 30) -> int:
+    """
+    Remove proven movers that haven't triggered in X days.
+    
+    Args:
+        days_inactive: Remove entries older than this many days
+        
+    Returns:
+        Number of entries removed
+    """
+    conn = sqlite3.connect(get_db_path())
+    cursor = conn.cursor()
+    
+    cutoff = (datetime.now() - timedelta(days=days_inactive)).isoformat()
+    
+    cursor.execute("""
+        DELETE FROM proven_movers 
+        WHERE last_triggered < ?
+    """, (cutoff,))
+    
+    deleted = cursor.rowcount
+    conn.commit()
+    conn.close()
+    
+    return deleted
+
+
+def get_proven_movers_stats() -> list:
+    """
+    Get proven movers with their stats for debugging.
+    
+    Returns:
+        List of dicts with symbol, first_triggered, last_triggered, trigger_count
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return []
+    
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT symbol, first_triggered, last_triggered, trigger_count
+        FROM proven_movers
+        ORDER BY last_triggered DESC
+    """)
+    
+    results = cursor.fetchall()
+    conn.close()
+    
+    return [
+        {
+            "symbol": row[0],
+            "first_triggered": row[1],
+            "last_triggered": row[2],
+            "trigger_count": row[3]
+        }
+        for row in results
+    ]
