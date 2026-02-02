@@ -41,6 +41,7 @@ from .database import (
     get_database_count,
     get_volume_freshness,
     print_database_summary,
+    get_database_connection,
     # Proven movers (repeat runners)
     init_proven_movers_table,
     get_proven_movers,
@@ -85,6 +86,7 @@ __all__ = [
     'init_database', 'save_stock', 'update_stock_prices',
     'get_all_symbols', 'get_scan_universe', 'get_scan_universe_basic',
     'get_database_count', 'get_volume_freshness', 'print_database_summary',
+    'get_database_connection',
     'init_proven_movers_table', 'get_proven_movers', 'add_proven_mover',
     'cleanup_proven_movers', 'get_proven_movers_stats',
     

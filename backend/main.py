@@ -56,9 +56,13 @@ HOT_RESET_PERCENT = 10.0
 
 # Rapid mover quality filters
 MIN_VOLUME_DELTA = 5000          # Minimum shares traded during the 2-min move
-STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
-MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (stable baseline)
+STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data (legacy, disabled by default)
+MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (legacy, disabled by default)
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
+
+# Candle body filter (new)
+CANDLE_WINDOW_SECONDS = 30       # Window for synthesized candle (open→close)
+MIN_CANDLE_BODY_PCT = 3.0        # Minimum candle body size as % of price
 
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
@@ -467,8 +471,60 @@ def check_pre_spike_stability(symbol: str) -> tuple[bool, float]:
         
         range_pct = ((max_price - min_price) / avg_price) * 100
         is_stable = range_pct <= MAX_PRE_SPIKE_RANGE_PCT
-        
+
         return is_stable, round(range_pct, 2)
+
+
+def get_candle_body(symbol: str, current_price: float, window_seconds: int = CANDLE_WINDOW_SECONDS) -> tuple[float, float]:
+    """
+    Calculate a synthesized candle body from price snapshots.
+
+    Uses the oldest price in the window as "open" and current price as "close".
+    Returns (body_pct, open_price) where body_pct = (close - open) / open * 100.
+
+    A positive body_pct means bullish (price went up from open to close).
+    A negative body_pct means bearish (price went down).
+
+    Args:
+        symbol: Stock symbol
+        current_price: Current price (candle close)
+        window_seconds: How far back to look for candle open (default 30s)
+
+    Returns:
+        Tuple of (body_pct, open_price). Returns (0.0, 0.0) if insufficient data.
+    """
+    if not current_price or current_price <= 0:
+        return 0.0, 0.0
+
+    now = datetime.now()
+    window_start = now - timedelta(seconds=window_seconds)
+
+    with price_history_2min_lock:
+        history = price_history_2min.get(symbol, [])
+
+        if not history:
+            return 0.0, 0.0
+
+        # Find prices within the window
+        prices_in_window = [
+            (ts, price) for ts, price in history
+            if ts >= window_start and price > 0
+        ]
+
+        if len(prices_in_window) < 2:
+            return 0.0, 0.0
+
+        # Sort by timestamp and get the oldest price as "open"
+        prices_in_window.sort(key=lambda x: x[0])
+        open_price = prices_in_window[0][1]
+
+        if open_price <= 0:
+            return 0.0, 0.0
+
+        # Calculate body percentage (close - open) / open
+        body_pct = ((current_price - open_price) / open_price) * 100
+
+        return body_pct, open_price
 
 
 # ============================================
@@ -575,23 +631,35 @@ async def run_momentum_scan(
             # ============================================
             # GAP CALCULATION - Different reference by session
             # ============================================
-            # Premarket/Market: Gap from yesterday's close (prevclose)
-            # After-hours: Gap from TODAY'S 4PM close (last)
+            # Premarket/Market: Gap from yesterday's close
+            # After-hours: Gap from TODAY'S 4PM close (close field)
             #
-            # This ensures after-hours shows actual after-hours movement,
-            # not the gap from yesterday.
-            
+            # IMPORTANT: We prioritize the DATABASE prev_close over Tradier's
+            # prevclose because Tradier's can be stale/wrong after splits.
+            # The database is refreshed daily using historical data which is
+            # always split-adjusted and accurate.
+
             if market_mode == 'afterhours':
                 # After-hours: compare to today's 4 PM close
-                reference_price = quote.get('last')
+                # Use 'close' field (today's regular session close), NOT 'last'
+                # 'last' updates with afterhours trades, making gap calc wrong
+                reference_price = quote.get('close')
                 if not reference_price or reference_price <= 0:
-                    continue
+                    # Fallback to database prev_close if close is null
+                    reference_price = stock_info.get('prev_close')
+                    if not reference_price or reference_price <= 0:
+                        # Last resort: Tradier's prevclose
+                        reference_price = quote.get('prevclose')
+                        if not reference_price or reference_price <= 0:
+                            continue
             else:
                 # Premarket/Market: compare to yesterday's close
-                reference_price = quote.get('prevclose')
+                # Use DATABASE prev_close first (accurate, from historical data)
+                # Tradier's prevclose can be wrong after splits/corporate actions
+                reference_price = stock_info.get('prev_close')
                 if not reference_price or reference_price <= 0:
-                    # Fallback to database only if Tradier doesn't have it (rare)
-                    reference_price = stock_info.get('prev_close')
+                    # Fallback to Tradier only if database doesn't have it
+                    reference_price = quote.get('prevclose')
                     if not reference_price or reference_price <= 0:
                         continue
             
@@ -693,22 +761,25 @@ async def run_rapid_mover_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     min_2min_change: float = Query(10.0, description="Min 2-min % change"),
     min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
-    require_stability: bool = Query(True, description="Require stable baseline for new entries")
+    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window"),
+    require_stability: bool = Query(False, description="Require stable baseline (legacy, disabled)")
 ):
     """
     Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
-    
+
     Each trigger is logged as a separate "hit" with frozen data.
     The same symbol can appear multiple times if it re-triggers.
     All hits persist indefinitely for review.
-    
+
     Quality filters (for NEW entries only):
     - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
-    - require_stability: Check for stable baseline before spike (default True)
-    
+    - min_candle_body: Minimum candle body % in 30-second window (default 3%)
+      This ensures the move has conviction - price moved decisively from open to close
+    - require_stability: Legacy filter, disabled by default
+
     NOTE: No price filter - catches moves at ANY price level.
     This differs from momentum scanner which uses $0.50-$15 range.
-    
+
     Works during premarket, market hours, and after-hours sessions.
     """
     try:
@@ -775,13 +846,24 @@ async def run_rapid_mover_scan(
                 # Check if this symbol has ever triggered before
                 with rapid_last_hot_price_lock:
                     ever_triggered = symbol in rapid_last_hot_price
-                
+
                 if not ever_triggered:
                     # Brand new symbol - apply filters
+
+                    # Volume filter: ensure real volume behind the move
                     if volume_delta < min_volume_delta:
                         filtered_count += 1
                         continue
-                    
+
+                    # Candle body filter: ensure decisive move in 30-second window
+                    # This catches moves with conviction vs choppy noise
+                    if min_candle_body > 0:
+                        candle_body_pct, candle_open = get_candle_body(symbol, price)
+                        if candle_body_pct < min_candle_body:
+                            filtered_count += 1
+                            continue
+
+                    # Legacy stability filter (disabled by default)
                     if require_stability:
                         is_stable, pre_spike_range = check_pre_spike_stability(symbol)
                         if not is_stable:
@@ -935,6 +1017,8 @@ async def get_tracking_stats():
         "retrigger_cooldown_seconds": RAPID_RETRIGGER_COOLDOWN_SECONDS,
         "rapid_filters": {
             "min_volume_delta": MIN_VOLUME_DELTA,
+            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
+            "candle_window_seconds": CANDLE_WINDOW_SECONDS,
             "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
             "stability_window_seconds": STABILITY_WINDOW_SECONDS
         }
@@ -988,12 +1072,24 @@ async def debug_quote(
             price_source = "last"
         
         # Determine gap reference based on market mode
+        # Note: We prioritize database prev_close over Tradier's prevclose
+        # because Tradier's can be stale after splits
         if market_mode == 'afterhours':
-            gap_reference = processed_quote.get("last")  # Today's 4 PM close
-            gap_reference_name = "last (today's 4PM close)"
+            gap_reference = processed_quote.get("close")  # Today's 4 PM close
+            gap_reference_name = "close (today's 4PM close)"
+            if not gap_reference or gap_reference <= 0:
+                gap_reference = db_info.get("prev_close")
+                gap_reference_name = "database prev_close (fallback - close was null)"
+                if not gap_reference or gap_reference <= 0:
+                    gap_reference = processed_quote.get("prevclose")
+                    gap_reference_name = "tradier prevclose (last resort)"
         else:
-            gap_reference = processed_quote.get("prevclose")  # Yesterday's close
-            gap_reference_name = "prevclose (yesterday's close)"
+            # Premarket/Market: Use database prev_close first (accurate)
+            gap_reference = db_info.get("prev_close")
+            gap_reference_name = "database prev_close (from historical data)"
+            if not gap_reference or gap_reference <= 0:
+                gap_reference = processed_quote.get("prevclose")
+                gap_reference_name = "tradier prevclose (fallback - not in database)"
         
         # Calculate gap using the correct reference
         gap = None
@@ -1010,6 +1106,7 @@ async def debug_quote(
             "processed_quote": {
                 "price": processed_quote["price"],
                 "last": processed_quote.get("last"),
+                "close": processed_quote.get("close"),  # Today's regular session close
                 "prevclose": processed_quote["prevclose"],
                 "bid": processed_quote["bid"],
                 "ask": processed_quote["ask"],
@@ -1017,6 +1114,7 @@ async def debug_quote(
             },
             "raw_from_tradier": {
                 "last": raw_quote.get("last"),
+                "close": raw_quote.get("close"),  # Today's regular session close
                 "prevclose": raw_quote.get("prevclose"),
                 "bid": raw_quote.get("bid"),
                 "ask": raw_quote.get("ask"),

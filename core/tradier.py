@@ -138,6 +138,7 @@ def get_quotes(symbols: list, api_key: str = None) -> dict:
             quotes[quote["symbol"]] = {
                 "price": price,
                 "last": last_price,  # Raw last price
+                "close": quote.get("close"),  # Today's regular session close (for afterhours gap calc)
                 "prevclose": prevclose,
                 "volume": quote.get("volume", 0),
                 "change_pct": quote.get("change_percentage", 0),

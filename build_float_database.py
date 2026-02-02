@@ -177,72 +177,90 @@ def build_database():
     missing = cursor.fetchall()
     conn.close()
     
-    if missing:
-        logger.warning(f"\n{'='*50}")
-        logger.warning(f"⚠️  {len(missing)} STOCKS MISSING VOLUME DATA:")
-        logger.warning(f"{'='*50}")
-        for row in missing:
-            logger.warning(f"  - {row[0]}")
-        logger.warning(f"{'='*50}")
-        logger.warning(f"These stocks won't appear in scanner results.")
-        logger.warning(f"To fix: manually update or check if ticker has enough trading history.")
-        logger.warning(f"{'='*50}\n")
+    # if missing:
+    logger.warning(f"\n{'='*50}")
+    logger.warning(f"⚠️  {len(missing)} STOCKS MISSING VOLUME DATA:")
+    logger.warning(f"{'='*50}")
+    for row in missing:
+        logger.warning(f"  - {row[0]}")
+    logger.warning(f"{'='*50}")
+    logger.warning(f"These stocks won't appear in scanner results.")
+    logger.warning(f"To fix: manually update or check if ticker has enough trading history.")
+    logger.warning(f"{'='*50}\n")
 
 
 def refresh_all():
     """
-    FAST daily refresh using batch API calls.
-    Fetches prev_close for all symbols in ~30 seconds.
+    Daily refresh using historical data for accurate prev_close.
+
+    Uses historical bars instead of quote's prevclose field because:
+    - Quote prevclose can be stale/wrong after splits or corporate actions
+    - Historical data is always split-adjusted and accurate
+
+    Takes ~5-10 minutes due to individual API calls per symbol.
     """
     if TRADIER_API_KEY == "YOUR_TRADIER_API_KEY":
         logger.error("Please set TRADIER_API_KEY in core/config.py")
         return
-    
+
     symbols = get_all_symbols()
-    
+
     if not symbols:
         logger.error("No stocks in database. Run 'python build_float_database.py' first.")
         return
-    
+
     logger.info(f"=" * 50)
-    logger.info(f"FAST DAILY REFRESH FOR {len(symbols)} STOCKS")
+    logger.info(f"DAILY REFRESH FOR {len(symbols)} STOCKS")
     logger.info(f"=" * 50)
-    logger.info(f"Using BATCH API calls (100 symbols per request)")
+    logger.info(f"Using HISTORICAL DATA for accurate prev_close")
+    logger.info(f"(Quote prevclose can be wrong after splits)")
     logger.info(f"=" * 50)
-    
-    BATCH_SIZE = 100
+
     updated_count = 0
-    batch_count = 0
-    
+    error_count = 0
+
     start_time = time.time()
-    
-    for i in range(0, len(symbols), BATCH_SIZE):
-        batch = symbols[i:i + BATCH_SIZE]
-        batch_count += 1
-        
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    for i, symbol in enumerate(symbols):
         try:
-            quotes = get_batch_quotes(batch)
-            
-            if quotes:
-                for symbol in batch:
-                    quote = quotes.get(symbol)
-                    if quote and quote.get("prevclose"):
-                        update_stock_prices(symbol, quote["prevclose"])
-                        updated_count += 1
-            
-            logger.info(f"  Batch {batch_count}: {min(i + BATCH_SIZE, len(symbols))}/{len(symbols)} symbols")
-            
-            time.sleep(0.3)
-            
+            # Get last 5 days of history (enough to find prev close)
+            history = get_historical_data(symbol, days=5)
+
+            if len(history) >= 1:
+                last_bar_date = history[-1].get("date", "")
+
+                # If today's bar exists, prev_close is the bar before it
+                # Otherwise, prev_close is the last bar's close
+                if last_bar_date == today and len(history) >= 2:
+                    prev_close = history[-2].get("close", 0)
+                else:
+                    prev_close = history[-1].get("close", 0)
+
+                if prev_close and prev_close > 0:
+                    update_stock_prices(symbol, prev_close)
+                    updated_count += 1
+
+            if (i + 1) % 50 == 0:
+                elapsed = time.time() - start_time
+                rate = (i + 1) / elapsed if elapsed > 0 else 0
+                remaining = (len(symbols) - i - 1) / rate if rate > 0 else 0
+                logger.info(f"  Progress: {i + 1}/{len(symbols)} ({updated_count} updated, ~{remaining:.0f}s remaining)")
+
+            # Rate limit to avoid API throttling
+            time.sleep(0.5)
+
         except Exception as e:
-            logger.warning(f"Error processing batch {batch_count}: {e}")
+            error_count += 1
+            logger.debug(f"Error updating {symbol}: {e}")
             continue
-    
+
     elapsed = time.time() - start_time
-    
+
     logger.info(f"\n{'=' * 50}")
     logger.info(f"REFRESH COMPLETE")
     logger.info(f"  - Updated: {updated_count} stocks")
+    logger.info(f"  - Errors: {error_count}")
     logger.info(f"  - Time: {elapsed:.1f} seconds")
     logger.info(f"{'=' * 50}")
     logger.info(f"Ready to run: python momentum_scanner.py")
