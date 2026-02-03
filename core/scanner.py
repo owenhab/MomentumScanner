@@ -4,6 +4,7 @@ Contains criteria checking, price history tracking, and change calculations.
 """
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from collections import defaultdict
 import threading
 
@@ -12,24 +13,25 @@ from .config import (
     PRICE_HISTORY_MINUTES, PRICE_HISTORY_SECONDS, MIN_2MIN_CHANGE
 )
 
+# Eastern timezone - handles DST automatically
+ET = ZoneInfo("America/New_York")
+
 
 def get_market_mode() -> str:
     """
     Detect current market session: premarket, market, or afterhours.
-    
+
     Schedule (Eastern Time):
     - Premarket: 4:00 AM - 9:29 AM
     - Market: 9:30 AM - 3:59 PM
     - After-hours: 4:00 PM - 8:00 PM
     - Closed: 8:00 PM - 4:00 AM
-    
+
     Returns:
         'premarket', 'market', 'afterhours', or 'closed'
     """
-    now_utc = datetime.now(timezone.utc)
-    et_offset = timedelta(hours=-5)  # Simplified, ignores DST
-    now_et = now_utc + et_offset
-    
+    now_et = datetime.now(ET)
+
     hour_et = now_et.hour
     minute_et = now_et.minute
     
@@ -67,10 +69,8 @@ def is_extended_hours() -> bool:
 
 
 def get_et_time() -> datetime:
-    """Get current time in Eastern Time."""
-    now_utc = datetime.now(timezone.utc)
-    et_offset = timedelta(hours=-5)
-    return now_utc + et_offset
+    """Get current time in Eastern Time (handles DST automatically)."""
+    return datetime.now(ET)
 
 
 # ============================================

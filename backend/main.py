@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict
+from contextlib import asynccontextmanager
 import threading
+import asyncio
 import sys
 import os
 
@@ -35,7 +37,59 @@ from core import (
 )
 from core.config import PRICE_HISTORY_MINUTES, PRICE_HISTORY_SECONDS
 
-app = FastAPI(title="Momentum Scanner API", version="3.7.0")  # Version bump for proven movers
+# Startup API key (optional - for pre-warming cache on startup)
+# Set via environment variable: TRADIER_API_KEY_STARTUP
+STARTUP_API_KEY = os.environ.get("TRADIER_API_KEY_STARTUP")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Startup/shutdown lifecycle manager.
+
+    On startup: Pre-warms price history by fetching quotes for all stocks.
+    This makes the first client request much faster.
+    """
+    print("🚀 Starting Momentum Scanner API...")
+    print(f"📊 Database has {get_database_count()} stocks")
+    print(f"📈 Market mode: {get_market_mode()}")
+
+    # Pre-warm cache if startup API key is available
+    if STARTUP_API_KEY:
+        print("🔥 Pre-warming cache with initial quote fetch...")
+        try:
+            universe = get_all_stocks_universe()
+            symbols = list(universe.keys())
+            print(f"   Fetching quotes for {len(symbols)} symbols...")
+
+            # Fetch quotes concurrently
+            chunks = [symbols[i:i+100] for i in range(0, len(symbols), 100)]
+            semaphore = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
+
+            async def fetch_chunk(chunk):
+                async with semaphore:
+                    loop = asyncio.get_event_loop()
+                    return await loop.run_in_executor(None, get_quotes, chunk, STARTUP_API_KEY)
+
+            results = await asyncio.gather(*[fetch_chunk(chunk) for chunk in chunks])
+            total_quotes = sum(len(r) for r in results)
+            print(f"✅ Pre-warmed with {total_quotes} quotes")
+        except Exception as e:
+            print(f"⚠️  Pre-warm failed (non-fatal): {e}")
+    else:
+        print("ℹ️  No TRADIER_API_KEY_STARTUP env var - skipping pre-warm")
+        print("   (Set this to make first scan faster)")
+
+    yield  # App runs here
+
+    print("👋 Shutting down Momentum Scanner API...")
+
+
+app = FastAPI(
+    title="Momentum Scanner API",
+    version="3.8.0",  # Version bump for concurrent fetching
+    lifespan=lifespan
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,6 +122,9 @@ MIN_CANDLE_BODY_PCT = 0.0        # Disabled - set to 0 to skip candle body check
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
 PROVEN_MOVER_CLEANUP_DAYS = 30     # Remove after 30 days of inactivity
+
+# Concurrent API fetching configuration
+MAX_CONCURRENT_BATCHES = 10  # Max parallel API calls (be nice to Tradier)
 
 # ============================================
 # MODELS
@@ -530,6 +587,45 @@ def get_candle_body(symbol: str, current_price: float, window_seconds: int = CAN
 
 
 # ============================================
+# CONCURRENT QUOTE FETCHING
+# ============================================
+
+async def fetch_quotes_concurrent(symbols: list[str], api_key: str) -> dict:
+    """
+    Fetch quotes for all symbols concurrently in batches.
+
+    Instead of sequential: batch1 -> batch2 -> batch3 (slow)
+    Does concurrent: batch1, batch2, batch3 all at once (fast)
+
+    Uses a semaphore to limit concurrent requests to be nice to Tradier.
+    """
+    if not symbols:
+        return {}
+
+    # Split symbols into chunks of 100
+    chunks = [symbols[i:i+100] for i in range(0, len(symbols), 100)]
+
+    # Semaphore to limit concurrent requests
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
+
+    async def fetch_chunk(chunk: list[str]) -> dict:
+        async with semaphore:
+            # Run the synchronous get_quotes in a thread pool
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, get_quotes, chunk, api_key)
+
+    # Fetch all chunks concurrently
+    results = await asyncio.gather(*[fetch_chunk(chunk) for chunk in chunks])
+
+    # Merge all results
+    all_quotes = {}
+    for chunk_quotes in results:
+        all_quotes.update(chunk_quotes)
+
+    return all_quotes
+
+
+# ============================================
 # ENDPOINTS
 # ============================================
 
@@ -605,12 +701,8 @@ async def run_momentum_scan(
                 error="No stocks in database. Run build_float_database.py first."
             )
 
-        # Get quotes in batches
-        all_quotes = {}
-        for i in range(0, len(symbols), 100):
-            chunk = symbols[i:i+100]
-            chunk_quotes = get_quotes(chunk, x_tradier_key)
-            all_quotes.update(chunk_quotes)
+        # Get quotes concurrently (much faster than sequential batches)
+        all_quotes = await fetch_quotes_concurrent(symbols, x_tradier_key)
 
         # Get proven movers set (cached for this request)
         proven_movers = get_proven_movers()
@@ -817,12 +909,9 @@ async def run_rapid_mover_scan(
             )
         
         symbols = list(universe.keys())
-        
-        all_quotes = {}
-        for i in range(0, len(symbols), 100):
-            chunk = symbols[i:i+100]
-            chunk_quotes = get_quotes(chunk, x_tradier_key)
-            all_quotes.update(chunk_quotes)
+
+        # Get quotes concurrently (much faster than sequential batches)
+        all_quotes = await fetch_quotes_concurrent(symbols, x_tradier_key)
         
         filtered_count = 0
         now = datetime.now()
