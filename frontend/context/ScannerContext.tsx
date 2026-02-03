@@ -52,6 +52,7 @@ export type RapidMoverResult = {
   hot_price: number;       // Price when this hit triggered (same as price)
   volume_delta: number | null;  // Frozen at trigger time
   is_hot: boolean;              // True for first 10 seconds after trigger
+  meets_highlight_criteria: boolean;  // True if meets float/price criteria (setup stock)
   is_new?: boolean;             // Client-side tracking
   is_hot_again?: boolean;       // Client-side tracking
 };

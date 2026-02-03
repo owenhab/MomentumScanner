@@ -41,8 +41,14 @@ export default function DashboardScreen() {
     ? momentumResults.filter(r => r.meets_highlight_criteria)
     : momentumResults;
 
+  // Filter rapid results based on highlight toggle
+  const displayRapidResults = highlightOnly
+    ? rapidResults.filter(r => r.meets_highlight_criteria)
+    : rapidResults;
+
   // Count highlighted stocks for display
   const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
+  const rapidHighlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
 
   const getHeatEmoji = (seconds: number): string => {
     if (seconds < 60) return '🔥';
@@ -116,12 +122,17 @@ export default function DashboardScreen() {
     </View>
   );
 
-  // Compact rapid mover card for split view
+  // Compact rapid mover card for split view (with highlight support)
   const renderRapidItem = ({ item }: { item: RapidMoverResult }) => (
-    <View style={[styles.splitCard, item.is_hot && styles.splitCardHot]}>
+    <View style={[
+      styles.splitCard,
+      item.is_hot && styles.splitCardHot,
+      item.meets_highlight_criteria && styles.splitCardHighlighted
+    ]}>
       <View style={styles.splitHeader}>
         <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
         <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
         <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
       </View>
       <View style={styles.splitStats}>
@@ -170,11 +181,21 @@ export default function DashboardScreen() {
         <Text style={styles.panelTitle}>⚡ Rapid</Text>
         <View style={styles.panelHeaderRight}>
           {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
-          <Text style={styles.panelCount}>{rapidResults.length}</Text>
+          <Text style={styles.panelCount}>
+            {highlightOnly ? rapidHighlightedCount : rapidResults.length}
+            {!highlightOnly && rapidHighlightedCount > 0 && (
+              <Text style={styles.highlightedSubcount}> ({rapidHighlightedCount})</Text>
+            )}
+          </Text>
         </View>
       </View>
       <View style={styles.panelSubheader}>
-        <Text style={styles.panelCriteria}>10%+ in 2 min</Text>
+        <Text style={styles.panelCriteria}>
+          {highlightOnly
+            ? '7%+ in 2min • Float <10M • $0.50-$20'
+            : '7%+ in 2min • Setup: Float <10M'
+          }
+        </Text>
         <Text style={styles.panelTime}>{formatTime(rapidLastUpdate)}</Text>
       </View>
     </View>
@@ -204,7 +225,7 @@ export default function DashboardScreen() {
   const RapidPanel = () => (
     <View style={[styles.panel, { width: getPanelWidth() }]}>
       <FlatList
-        data={rapidResults}
+        data={displayRapidResults}
         renderItem={renderRapidItem}
         keyExtractor={(item) => item.hit_id}
         style={styles.panelList}
@@ -212,7 +233,9 @@ export default function DashboardScreen() {
         stickyHeaderIndices={[0]}
         ListEmptyComponent={
           <View style={styles.emptyPanel}>
-            <Text style={styles.emptyText}>No movers</Text>
+            <Text style={styles.emptyText}>
+              {highlightOnly ? 'No setups' : 'No movers'}
+            </Text>
           </View>
         }
         showsVerticalScrollIndicator={false}
@@ -260,7 +283,7 @@ export default function DashboardScreen() {
             onPress={() => setShowRapid(!showRapid)}
           >
             <Text style={[styles.toggleText, showRapid && styles.toggleTextActive]}>
-              ⚡ ({rapidResults.length})
+              ⚡ ({displayRapidResults.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity

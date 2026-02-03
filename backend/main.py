@@ -165,6 +165,7 @@ class RapidMoverResult(BaseModel):
     hot_price: float  # Price when this hit triggered
     volume_delta: Optional[int] = None  # Frozen at trigger time
     is_hot: bool = False  # True if this was a re-trigger
+    meets_highlight_criteria: bool = False  # True if meets float/price criteria (setup stock)
 
 class MomentumScanResponse(BaseModel):
     success: bool
@@ -307,19 +308,20 @@ def should_log_rapid_hit(symbol: str, current_price: float) -> tuple[bool, bool]
     return True, is_hot
 
 
-def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float, 
-                   float_shares: int, volume_delta: int, is_hot: bool) -> str:
+def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
+                   float_shares: int, volume_delta: int, is_hot: bool,
+                   meets_highlight_criteria: bool = False) -> str:
     """
     Log a new rapid mover hit with frozen data.
     Returns the hit_id.
     """
     global rapid_hit_counter
     now = datetime.now()
-    
+
     with rapid_hits_lock:
         rapid_hit_counter += 1
         hit_id = f"{symbol}_{rapid_hit_counter}"
-        
+
         rapid_hits[hit_id] = {
             "symbol": symbol,
             "name": name,
@@ -328,7 +330,8 @@ def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
             "float_shares": float_shares,
             "volume_delta": volume_delta,
             "first_seen": now,
-            "is_hot": is_hot
+            "is_hot": is_hot,
+            "meets_highlight_criteria": meets_highlight_criteria
         }
     
     # Update last hot price and trigger time
@@ -980,15 +983,24 @@ async def run_rapid_mover_scan(
                             filtered_count += 1
                             continue
             
+            # Calculate highlight criteria (float + price only, no rvol for rapid scanner)
+            float_shares = stock_info.get('float_shares')
+            meets_highlight = (
+                float_shares is not None and
+                0 < float_shares <= HIGHLIGHT_MAX_FLOAT and
+                HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
+            )
+
             # Log the hit with frozen data
             log_rapid_hit(
                 symbol=symbol,
                 name=stock_info['name'],
                 price=price,
                 change_2min=change_2min,
-                float_shares=stock_info['float_shares'],
+                float_shares=float_shares,
                 volume_delta=volume_delta,
-                is_hot=is_hot
+                is_hot=is_hot,
+                meets_highlight_criteria=meets_highlight
             )
         
         # Build results from all stored hits
@@ -1012,7 +1024,8 @@ async def run_rapid_mover_scan(
                     seconds_on_list=seconds_on_list,
                     hot_price=round(hit_data["price"], 4),
                     volume_delta=hit_data["volume_delta"],
-                    is_hot=is_hot
+                    is_hot=is_hot,
+                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False)
                 ))
         
         # Sort: hot hits first, then by first_seen (newest first)

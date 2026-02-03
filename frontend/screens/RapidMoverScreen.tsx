@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,17 @@ export default function RapidMoverScreen() {
     rapidError,
     refreshRapid,
   } = useScanner();
+
+  // Highlight filter (default OFF = show all movers)
+  const [highlightOnly, setHighlightOnly] = useState(false);
+
+  // Filter rapid results based on highlight toggle
+  const displayRapidResults = highlightOnly
+    ? rapidResults.filter(r => r.meets_highlight_criteria)
+    : rapidResults;
+
+  // Count highlighted stocks for display
+  const highlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
 
   const getHeatEmoji = (item: RapidMoverResult): string => {
     // If is_hot flag is set, always show fire emoji
@@ -59,13 +70,17 @@ export default function RapidMoverScreen() {
   const renderStockItem = ({ item }: { item: RapidMoverResult }) => (
     <View style={[
       styles.stockCard,
-      item.is_hot && styles.stockCardHot
+      item.is_hot && styles.stockCardHot,
+      item.meets_highlight_criteria && styles.stockCardHighlight
     ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
           <Text style={styles.heatEmoji}>{getHeatEmoji(item)}</Text>
           <View>
-            <Text style={styles.symbol}>{item.symbol}</Text>
+            <Text style={[
+              styles.symbol,
+              item.meets_highlight_criteria && styles.symbolHighlight
+            ]}>{item.symbol}</Text>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
           </View>
         </View>
@@ -125,7 +140,15 @@ export default function RapidMoverScreen() {
   const ListHeader = () => (
     <View style={styles.header}>
       <View style={styles.titleRow}>
-        <Text style={styles.title}>⚡ Rapid Movers</Text>
+        <View style={styles.titleWithCount}>
+          <Text style={styles.title}>⚡ Rapid Movers</Text>
+          <Text style={styles.countBadge}>
+            {highlightOnly ? highlightedCount : rapidResults.length}
+            {!highlightOnly && highlightedCount > 0 && (
+              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
+            )}
+          </Text>
+        </View>
         <View style={styles.headerRight}>
           <View style={styles.refreshInfo}>
             {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
@@ -140,14 +163,29 @@ export default function RapidMoverScreen() {
           </TouchableOpacity>
         </View>
       </View>
-      
+
+      {/* Toggle row */}
+      <View style={styles.toggleRow}>
+        <TouchableOpacity
+          style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
+          onPress={() => setHighlightOnly(!highlightOnly)}
+        >
+          <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
+            {highlightOnly ? '✓ Setups Only' : 'All Movers'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.criteriaBar}>
         <Text style={styles.criteriaText}>
-          Stocks moving 7%+ in 2 minutes • Float &lt;10M
+          {highlightOnly
+            ? 'Stocks moving 7%+ in 2 min • Float <10M • $0.50-$20'
+            : 'Stocks moving 7%+ in 2 minutes • All floats'
+          }
         </Text>
       </View>
 
-      {rapidResults.length > 0 && (
+      {displayRapidResults.length > 0 && (
         <View style={styles.legendRow}>
           <Text style={styles.legendText}>🔥 Hot/New  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ Fading</Text>
         </View>
@@ -164,10 +202,12 @@ export default function RapidMoverScreen() {
   const EmptyList = () => (
     <View style={styles.emptyContainer}>
       <Text style={styles.emptyEmoji}>⚡</Text>
-      <Text style={styles.emptyTitle}>No Rapid Movers</Text>
+      <Text style={styles.emptyTitle}>{highlightOnly ? 'No Setups' : 'No Rapid Movers'}</Text>
       <Text style={styles.emptyText}>
-        No stocks moving 7%+ in 2 minutes right now.{'\n\n'}
-        Note: Needs ~2 minutes of price history to detect moves. Keep the app open.
+        {highlightOnly
+          ? 'No stocks currently meet the setup criteria. Try switching to "All Movers" to see more.'
+          : 'No stocks moving 7%+ in 2 minutes right now.\n\nNote: Needs ~2 minutes of price history to detect moves. Keep the app open.'
+        }
       </Text>
     </View>
   );
@@ -187,13 +227,13 @@ export default function RapidMoverScreen() {
   return (
     <View style={styles.container}>
       <FlatList
-        data={rapidResults}
+        data={displayRapidResults}
         renderItem={renderStockItem}
         keyExtractor={(item) => item.hit_id}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
-        scrollEnabled={rapidResults.length > 0}
+        scrollEnabled={displayRapidResults.length > 0}
       />
     </View>
   );
@@ -286,6 +326,11 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     backgroundColor: '#1a1a1e',
   },
+  stockCardHighlight: {
+    borderColor: '#4ade80',
+    borderWidth: 2,
+    backgroundColor: '#0f1a0f',
+  },
   stockHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -304,6 +349,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
     color: '#fff',
+  },
+  symbolHighlight: {
+    color: '#4ade80',
   },
   stockName: {
     fontSize: 12,
@@ -415,5 +463,44 @@ const styles = StyleSheet.create({
   retryButtonText: {
     color: '#000',
     fontWeight: 'bold',
+  },
+  // Toggle and count styles
+  titleWithCount: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  countBadge: {
+    fontSize: 16,
+    color: '#4ade80',
+    fontWeight: 'bold',
+  },
+  highlightedSubcount: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: 'normal',
+  },
+  toggleRow: {
+    marginBottom: 8,
+  },
+  highlightToggle: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+  },
+  highlightToggleActive: {
+    backgroundColor: '#2a3a2a',
+    borderColor: '#4ade80',
+  },
+  highlightToggleText: {
+    color: '#666',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  highlightToggleTextActive: {
+    color: '#4ade80',
   },
 });
