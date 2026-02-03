@@ -33,7 +33,8 @@ export default function RapidMoverScreen() {
     return '⚪';  // 10 min max now
   };
 
-  const formatFloat = (shares: number): string => {
+  const formatFloat = (shares: number | null): string => {
+    if (shares === null || shares === undefined) return 'N/A';
     if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
     return `${(shares / 1000).toFixed(0)}K`;
   };

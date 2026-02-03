@@ -102,7 +102,7 @@ class RapidMoverResult(BaseModel):
     name: str
     price: float  # Frozen at trigger time
     change_2min: float  # Frozen at trigger time
-    float_shares: int
+    float_shares: Optional[int] = None  # Now optional - may be None for some stocks
     first_seen: str
     seconds_on_list: int
     hot_price: float  # Price when this hit triggered
@@ -797,13 +797,14 @@ async def run_rapid_mover_scan(
     - require_stability: Require stable baseline (max 5% range) before spike (default True)
     - min_candle_body: Candle body filter (disabled by default)
 
-    NOTE: No price filter - catches moves at ANY price level.
-    This differs from momentum scanner which uses $0.50-$15 range.
+    NOTE: No price or float filter - catches moves on ANY stock.
+    Uses expanded universe (all stocks in database).
 
     Works during premarket, market hours, and after-hours sessions.
     """
     try:
-        universe = get_scan_universe()
+        # Use expanded universe (ALL stocks, not just low-float)
+        universe = get_all_stocks_universe()
         market_mode = get_market_mode()
         
         if not universe:

@@ -46,7 +46,7 @@ export type RapidMoverResult = {
   name: string;
   price: number;           // Frozen at trigger time
   change_2min: number;     // Frozen at trigger time
-  float_shares: number;
+  float_shares: number | null;  // Now nullable - may be null for some stocks
   first_seen: string;      // ISO timestamp of when this hit triggered
   seconds_on_list: number;
   hot_price: number;       // Price when this hit triggered (same as price)
