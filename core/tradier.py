@@ -42,77 +42,87 @@ def tradier_request(endpoint: str, params: dict = None, api_key: str = None):
 def get_quotes(symbols: list, api_key: str = None) -> dict:
     """
     Get current quotes for a list of symbols.
-    
+
     Includes extended hours fix for both premarket AND after-hours:
-    
+
     - Premarket: 'last' shows yesterday's close IF no trades have happened
     - After-hours: 'last' shows today's 4 PM close IF no trades have happened
-    
+
     SMART LOGIC:
-    - If last != prevclose during extended hours → a trade happened, use last
-    - If last == prevclose during extended hours → no trades yet, use bid
-    
+    - Premarket: If last != prevclose → trade happened, use last; else use bid
+    - After-hours: If last != close → trade happened, use last; else use bid
+
     This ensures we capture real trade prices when they happen, but don't
     use stale data when no extended hours trades have occurred.
-    
+
     Args:
         symbols: List of stock symbols
         api_key: Optional API key override (for BYOK backend)
-    
+
     Returns:
         Dict of {symbol: {price, prevclose, volume, bid, ask, change_pct}}
     """
     if not symbols:
         return {}
-    
+
     # Import here to avoid circular imports at module level
-    from .scanner import is_extended_hours
-    
+    from .scanner import is_extended_hours, get_market_mode
+
     symbol_str = ",".join(symbols)
     data = tradier_request("/markets/quotes", {"symbols": symbol_str}, api_key)
-    
+
     if not data:
         return {}
-    
+
     quotes = {}
     quote_data = data.get("quotes", {}).get("quote", [])
-    
+
     # Handle single quote (comes as dict) vs multiple (comes as list)
     if isinstance(quote_data, dict):
         quote_data = [quote_data]
-    
+
     # Check once if we're in extended hours (premarket or after-hours)
     extended = is_extended_hours()
-    
+    market_mode = get_market_mode()
+
     for quote in quote_data:
         if quote.get("symbol"):
             last_price = quote.get("last")
             prevclose = quote.get("prevclose")
+            close_price = quote.get("close")  # Today's 4PM close (for after-hours)
             bid = quote.get("bid")
             ask = quote.get("ask")
-            
+
             # Start with last price as default
             price = last_price
-            
+
             # EXTENDED HOURS FIX:
-            # 
+            #
             # Problem:
             # - Premarket: 'last' = yesterday's close (stale) IF no trades happened
             # - After-hours: 'last' = today's 4 PM close (stale) IF no trades happened
             # - BUT: 'last' DOES update when actual trades happen!
             # - AND: 'bid' can be stale even when trades ARE happening
-            # 
-            # Solution:
-            # During extended hours:
-            # 1. If last != prevclose → a trade has happened, use last (it's fresh!)
-            # 2. If last == prevclose → no trades yet, use bid as best estimate
             #
-            # This catches real moves like HCHL $0.94 → $1.28 that bid misses.
-            
+            # Solution:
+            # - Premarket: Compare last to prevclose (yesterday's close)
+            # - After-hours: Compare last to close (today's 4PM close)
+            #
+            # If last differs from the reference, a trade has happened - use last.
+            # Otherwise, use bid as the current price estimate.
+
             if extended:
+                # Determine reference price based on session
+                if market_mode == 'afterhours':
+                    # After-hours: reference is today's 4PM close
+                    reference = close_price
+                else:
+                    # Premarket: reference is yesterday's close
+                    reference = prevclose
+
                 # Check if a trade has actually happened during extended hours
-                trade_happened = (last_price and prevclose and last_price != prevclose)
-                
+                trade_happened = (last_price and reference and last_price != reference)
+
                 if trade_happened:
                     # Last price has been updated with a real trade - use it!
                     price = last_price

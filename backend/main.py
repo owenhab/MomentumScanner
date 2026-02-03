@@ -755,7 +755,8 @@ async def run_momentum_scan(
                 # Tradier's prevclose can be wrong after splits/corporate actions
                 reference_price = stock_info.get('prev_close')
                 if not reference_price or reference_price <= 0:
-                    # Fallback to Tradier only if database doesn't have it
+                    # Fallback to Tradier if database doesn't have it
+                    # This catches stocks that failed to get volume data during refresh
                     reference_price = quote.get('prevclose')
                     if not reference_price or reference_price <= 0:
                         continue
@@ -1183,9 +1184,9 @@ async def debug_quote(
         raw_quote = raw_data.get("quotes", {}).get("quote", {})
         
         market_mode = get_market_mode()
-        
-        # Check database value too
-        universe = get_scan_universe()
+
+        # Check database value too (use expanded universe, not filtered)
+        universe = get_all_stocks_universe()
         db_info = universe.get(symbol, {})
         
         # Determine price source

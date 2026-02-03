@@ -159,9 +159,13 @@ def get_all_stocks_universe() -> dict:
     Used for expanded gap scanner that shows all 20%+ gappers.
     Float may be None for some stocks - UI should handle this gracefully.
 
+    EXPANDED: Now returns ALL stocks, even those without prev_close.
+    The scanner will use Tradier's live data for gap calculation when
+    database prev_close is missing.
+
     Returns:
         Dict of {symbol: {name, float_shares, avg_volume, prev_close}}
-        Note: float_shares may be None for some stocks
+        Note: float_shares and prev_close may be None for some stocks
     """
     db_path = get_db_path()
     if not os.path.exists(db_path):
@@ -170,12 +174,11 @@ def get_all_stocks_universe() -> dict:
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
-    # Return ALL stocks that have prev_close data (needed for gap calculation)
-    # No float filter - we want all gappers regardless of float
+    # Return ALL stocks in database
+    # No filters - scanner will use Tradier data when database values are missing
     cursor.execute("""
         SELECT symbol, name, float_shares, avg_volume, prev_close
         FROM stocks
-        WHERE prev_close IS NOT NULL AND prev_close > 0
     """)
 
     stocks = {}
@@ -185,7 +188,7 @@ def get_all_stocks_universe() -> dict:
             'name': name or symbol,
             'float_shares': float_shares,  # May be None
             'avg_volume': avg_volume,      # May be None
-            'prev_close': prev_close
+            'prev_close': prev_close       # May be None - scanner uses Tradier fallback
         }
 
     conn.close()
