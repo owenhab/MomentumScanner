@@ -1,7 +1,11 @@
 """
 Float Database Builder
-Pulls float data from Yahoo Finance for small cap stocks.
+Pulls float data from Yahoo Finance for ALL tradable stocks.
 Run weekly to rebuild, daily to refresh prices.
+
+EXPANDED MODE: No float or price filters during build.
+All stocks are stored so the scanner can show all 20%+ gappers.
+The UI highlights stocks meeting the full criteria (low float, high rvol, price range).
 
 Uses batch API calls for fast daily refresh (~30 seconds).
 """
@@ -15,7 +19,7 @@ import yfinance as yf
 import requests
 
 from core import (
-    TRADIER_API_KEY, MAX_FLOAT, MIN_PRICE, MAX_PRICE,
+    TRADIER_API_KEY,
     init_database, save_stock, get_all_symbols, update_stock_prices,
     get_batch_quotes, get_historical_data, print_database_summary,
     get_database_connection
@@ -90,51 +94,63 @@ def get_float_data(symbol: str) -> dict | None:
 
 
 def build_database():
-    """Main function to build the float database from scratch."""
+    """
+    Main function to build the float database from scratch.
+
+    EXPANDED MODE: Saves ALL stocks with valid data (no float/price filter).
+    This allows the scanner to show all 20%+ gappers.
+    The UI highlights stocks meeting the full criteria.
+    """
     init_database()
-    
+
     symbols = get_all_tradable_symbols()
     if not symbols:
         logger.error("No symbols retrieved. Check your internet connection.")
         return
-    
-    qualified_count = 0
+
+    saved_count = 0
     processed_count = 0
-    
-    logger.info("Starting to fetch float data (this will take a while)...")
-    
+
+    logger.info("=" * 60)
+    logger.info("EXPANDED DATABASE BUILD - Saving ALL stocks")
+    logger.info("=" * 60)
+    logger.info("No float/price filters - scanner will show all 20%+ gappers")
+    logger.info("UI will highlight stocks meeting full criteria")
+    logger.info("=" * 60)
+    logger.info("Starting to fetch data (this will take 2-3 hours)...")
+
     for i, symbol in enumerate(symbols):
         try:
             data = get_float_data(symbol)
-            
+
             if data is None:
                 continue
-                
+
             processed_count += 1
-            
-            float_shares = data.get('float_shares')
-            price = data.get('current_price')
-            
-            if (float_shares is not None 
-                and float_shares <= MAX_FLOAT 
-                and float_shares > 0
-                and price is not None
-                and MIN_PRICE <= price <= MAX_PRICE):
-                
+
+            # Save ALL stocks that have valid data
+            # No float or price filter - we want everything
+            name = data.get('name')
+            if name:  # At minimum need a name to be a real stock
                 save_stock(data)
-                qualified_count += 1
-                logger.info(f"✓ {symbol}: Float={float_shares:,}, Price=${price:.2f}")
-            
+                saved_count += 1
+
+                # Log progress for stocks with float data
+                float_shares = data.get('float_shares')
+                price = data.get('current_price')
+                if float_shares and price:
+                    logger.debug(f"✓ {symbol}: Float={float_shares:,}, Price=${price:.2f}")
+
             if (i + 1) % 100 == 0:
-                logger.info(f"Progress: {i + 1}/{len(symbols)} processed, {qualified_count} qualified")
-            
+                logger.info(f"Progress: {i + 1}/{len(symbols)} processed, {saved_count} saved")
+
             time.sleep(0.2)
-            
+
         except Exception as e:
             logger.debug(f"Skipping {symbol}: {e}")
             continue
-    
-    logger.info(f"\nComplete! Processed {processed_count} stocks, {qualified_count} qualified for scanning")
+
+    logger.info(f"\nComplete! Processed {processed_count} stocks, {saved_count} saved to database")
     
     # Fetch 60-day average volume from Tradier
     if TRADIER_API_KEY == "YOUR_TRADIER_API_KEY":
@@ -326,21 +342,24 @@ if __name__ == "__main__":
             update_volumes()
         elif command == "help":
             print("""
-Float Database Builder
-======================
+Float Database Builder (EXPANDED MODE)
+======================================
+
+Builds database of ALL tradable stocks (no float/price filter).
+Scanner shows all 20%+ gappers; UI highlights stocks meeting full criteria.
 
 Commands:
-  python build_float_database.py             Build float database + 60-day avg volume (weekly)
-  python build_float_database.py refresh     Update prev_close using batch calls (~30 seconds)
+  python build_float_database.py             Build database + 60-day avg volume (weekly, 2-3 hours)
+  python build_float_database.py refresh     Update prev_close using historical data (~20-40 min)
   python build_float_database.py volumes     Update avg_volume + prev_close (slower)
   python build_float_database.py summary     Show database contents
   python build_float_database.py help        Show this help
 
 Weekly Workflow:
-  python build_float_database.py             (rebuilds floats + volumes, takes 30-60 min)
+  python build_float_database.py             (rebuilds all data, takes 2-3 hours)
 
 Daily Workflow:
-  python build_float_database.py refresh     (batch update prev_close, ~30 seconds!)
+  python build_float_database.py refresh     (update prev_close for all stocks)
   python momentum_scanner.py                 (start scanning)
 """)
         else:

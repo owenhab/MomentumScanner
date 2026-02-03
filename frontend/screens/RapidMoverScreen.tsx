@@ -165,7 +165,7 @@ export default function RapidMoverScreen() {
       <Text style={styles.emptyEmoji}>⚡</Text>
       <Text style={styles.emptyTitle}>No Rapid Movers</Text>
       <Text style={styles.emptyText}>
-        No stocks moving 10%+ in 2 minutes right now.{'\n\n'}
+        No stocks moving 7%+ in 2 minutes right now.{'\n\n'}
         Note: Needs ~2 minutes of price history to detect moves. Keep the app open.
       </Text>
     </View>

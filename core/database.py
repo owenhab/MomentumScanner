@@ -152,20 +152,60 @@ def get_scan_universe() -> dict:
     return stocks
 
 
+def get_all_stocks_universe() -> dict:
+    """
+    Get ALL stocks in database with their data (no float filter).
+
+    Used for expanded gap scanner that shows all 20%+ gappers.
+    Float may be None for some stocks - UI should handle this gracefully.
+
+    Returns:
+        Dict of {symbol: {name, float_shares, avg_volume, prev_close}}
+        Note: float_shares may be None for some stocks
+    """
+    db_path = get_db_path()
+    if not os.path.exists(db_path):
+        return {}
+
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+
+    # Return ALL stocks that have prev_close data (needed for gap calculation)
+    # No float filter - we want all gappers regardless of float
+    cursor.execute("""
+        SELECT symbol, name, float_shares, avg_volume, prev_close
+        FROM stocks
+        WHERE prev_close IS NOT NULL AND prev_close > 0
+    """)
+
+    stocks = {}
+    for row in cursor.fetchall():
+        symbol, name, float_shares, avg_volume, prev_close = row
+        stocks[symbol] = {
+            'name': name or symbol,
+            'float_shares': float_shares,  # May be None
+            'avg_volume': avg_volume,      # May be None
+            'prev_close': prev_close
+        }
+
+    conn.close()
+    return stocks
+
+
 def get_scan_universe_basic() -> dict:
     """
     Get basic stock info (name, float) - for rapid mover scanner that doesn't need volume.
-    
+
     Returns:
         Dict of {symbol: {name, float_shares}}
     """
     db_path = get_db_path()
     if not os.path.exists(db_path):
         return {}
-    
+
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    
+
     cursor.execute("""
         SELECT symbol, name, float_shares
         FROM stocks 

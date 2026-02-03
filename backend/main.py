@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import (
     MIN_PRICE, MAX_PRICE, MIN_GAP_PERCENT, MIN_RELATIVE_VOLUME, MIN_2MIN_CHANGE,
-    get_quotes, get_scan_universe, get_database_count,
+    HIGHLIGHT_MAX_FLOAT, HIGHLIGHT_MIN_RVOL, HIGHLIGHT_MAX_PRICE, HIGHLIGHT_MIN_PRICE,
+    get_quotes, get_scan_universe, get_all_stocks_universe, get_database_count,
     get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
     get_recent_news, validate_finnhub_key,
     tradier_request,
@@ -56,13 +57,13 @@ HOT_RESET_PERCENT = 10.0
 
 # Rapid mover quality filters
 MIN_VOLUME_DELTA = 5000          # Minimum shares traded during the 2-min move
-STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data (legacy, disabled by default)
-MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (legacy, disabled by default)
+STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
+MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
 
-# Candle body filter (new)
+# Candle body filter (disabled - using stability filter instead)
 CANDLE_WINDOW_SECONDS = 30       # Window for synthesized candle (open→close)
-MIN_CANDLE_BODY_PCT = 3.0        # Minimum candle body size as % of price
+MIN_CANDLE_BODY_PCT = 0.0        # Disabled - set to 0 to skip candle body check
 
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
@@ -86,12 +87,13 @@ class MomentumResult(BaseModel):
     gap_percent: float
     volume: int
     relative_volume: float
-    float_shares: int
+    float_shares: Optional[int] = None  # Now optional - may be None for some stocks
     prev_close: float
     first_seen: str
     seconds_on_list: int
     hot_price: float  # Price when last marked "hot"
     is_proven_mover: bool = False  # True if this stock has triggered before
+    meets_highlight_criteria: bool = False  # True if meets full criteria (float/rvol/price)
     news: list[NewsArticle] = []
 
 class RapidMoverResult(BaseModel):
@@ -546,33 +548,40 @@ async def run_momentum_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     x_finnhub_key: Optional[str] = Header(None, description="User's Finnhub API key"),
     min_5min_change: float = Query(0.0, description="Min 5-min % change filter"),
-    require_news: bool = Query(False, description="Only return stocks with news")
+    require_news: bool = Query(False, description="Only return stocks with news"),
+    highlight_only: bool = Query(False, description="Only return stocks meeting highlight criteria")
 ):
     """
-    Run MOMENTUM scan - Gap 20%+, RelVol 5x+ (3x for proven movers), Float <10M.
-    
+    Run MOMENTUM scan - Shows ALL stocks gapping 20%+.
+
+    EXPANDED MODE: Returns all 20%+ gappers regardless of float/volume/price.
+    Each result includes `meets_highlight_criteria` flag indicating if it passes:
+    - Float < 10M
+    - RVol >= 5x (3x for proven movers)
+    - Price $0.50-$20
+
+    Use highlight_only=true to filter to only highlighted stocks (legacy behavior).
+
     Gap calculation varies by session:
     - Premarket: Gap from yesterday's close (prevclose)
-    - Market hours: Gap from yesterday's close (prevclose)  
-    - After-hours: Gap from TODAY'S 4PM close (last)
-    
-    This ensures after-hours shows actual after-hours movement,
-    not the gap from yesterday.
-    
+    - Market hours: Gap from yesterday's close (prevclose)
+    - After-hours: Gap from TODAY'S 4PM close (close field)
+
     Hotness tracking:
     - Timer starts when stock first meets criteria
     - Timer resets if stock moves +10% from its "hot price"
-    
+
     Proven Movers:
     - Stocks that have triggered before get a relaxed RVOL threshold (3x vs 5x)
     - This helps catch repeat runners whose avg_volume got inflated by previous spikes
     - Proven mover status expires after 30 days of inactivity
-    
+
     Works during premarket, market hours, and after-hours sessions.
     """
     try:
-        universe = get_scan_universe()
-        
+        # Use expanded universe (ALL stocks, not just low-float)
+        universe = get_all_stocks_universe()
+
         if not universe:
             return MomentumScanResponse(
                 success=False,
@@ -581,53 +590,46 @@ async def run_momentum_scan(
                 results=[],
                 error="No stocks in database."
             )
-        
+
         market_mode = get_market_mode()
-        
-        # Filter to stocks with avg_volume (needed for relative volume calc)
-        # Note: We no longer require prev_close from database since we use Tradier's live value
-        symbols_with_volume = [
-            s for s, info in universe.items() 
-            if info['avg_volume']
-        ]
-        
-        if not symbols_with_volume:
+
+        # Get all symbols (we no longer filter by avg_volume - stocks without it just get rvol=0)
+        symbols = list(universe.keys())
+
+        if not symbols:
             return MomentumScanResponse(
                 success=False,
                 timestamp=datetime.now().isoformat(),
                 market_mode=market_mode,
                 results=[],
-                error="No stocks with volume data. Run build_float_database.py refresh."
+                error="No stocks in database. Run build_float_database.py first."
             )
-        
+
         # Get quotes in batches
         all_quotes = {}
-        for i in range(0, len(symbols_with_volume), 100):
-            chunk = symbols_with_volume[i:i+100]
+        for i in range(0, len(symbols), 100):
+            chunk = symbols[i:i+100]
             chunk_quotes = get_quotes(chunk, x_tradier_key)
             all_quotes.update(chunk_quotes)
-        
+
         # Get proven movers set (cached for this request)
         proven_movers = get_proven_movers()
-        
+
         results = []
         now = datetime.now()
-        
-        for symbol in symbols_with_volume:
+
+        for symbol in symbols:
             quote = all_quotes.get(symbol)
             if not quote:
                 continue
-            
+
             stock_info = universe[symbol]
             price = quote["price"]
             volume = quote["volume"]
-            
+
             if not price or price <= 0:
                 continue
-            
-            if price < MIN_PRICE or price > MAX_PRICE:
-                continue
-            
+
             # ============================================
             # GAP CALCULATION - Different reference by session
             # ============================================
@@ -662,31 +664,47 @@ async def run_momentum_scan(
                     reference_price = quote.get('prevclose')
                     if not reference_price or reference_price <= 0:
                         continue
-            
+
             gap_percent = ((price - reference_price) / reference_price) * 100
+
+            # ============================================
+            # BASE FILTER: Only 20% gap requirement
+            # ============================================
+            # This is the only hard filter - everything else is for highlighting
             if gap_percent < MIN_GAP_PERCENT:
                 continue
-            
-            avg_vol = stock_info['avg_volume']
+
+            # Calculate relative volume (may be 0 if no avg_volume data)
+            avg_vol = stock_info.get('avg_volume') or 0
             relative_volume = volume / avg_vol if avg_vol > 0 else 0
-            
+
             # ============================================
-            # PROVEN MOVERS - Relaxed RVOL threshold
+            # HIGHLIGHT CRITERIA CALCULATION
             # ============================================
-            # Stocks that have triggered before get a lower threshold (3x vs 5x)
-            # This helps catch repeat runners whose avg_volume got inflated
+            # Determines if this stock meets the full "setup" criteria
+            # Used by UI to visually distinguish quality setups
+
+            float_shares = stock_info.get('float_shares')
             is_proven = symbol in proven_movers
-            rvol_threshold = PROVEN_MOVER_RVOL_THRESHOLD if is_proven else MIN_RELATIVE_VOLUME
-            
-            if relative_volume < rvol_threshold:
+            rvol_threshold = PROVEN_MOVER_RVOL_THRESHOLD if is_proven else HIGHLIGHT_MIN_RVOL
+
+            meets_highlight_criteria = (
+                float_shares is not None and
+                0 < float_shares <= HIGHLIGHT_MAX_FLOAT and
+                relative_volume >= rvol_threshold and
+                HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
+            )
+
+            # If highlight_only mode, skip non-qualifying stocks
+            if highlight_only and not meets_highlight_criteria:
                 continue
-            
+
             record_price_5min(symbol, price)
             change_5min = get_5min_change(symbol, price)
-            
+
             if min_5min_change > 0 and change_5min < min_5min_change:
                 continue
-            
+
             news = []
             if x_finnhub_key:
                 news_data = get_recent_news(symbol, x_finnhub_key)
@@ -696,16 +714,18 @@ async def run_momentum_scan(
                     time=n['time'].isoformat() if hasattr(n['time'], 'isoformat') else str(n['time']),
                     url=n['url']
                 ) for n in news_data]
-            
+
             if require_news and not news:
                 continue
-            
+
             # Get tracking info (with potential hot reset)
             first_seen, hot_price, seconds_on_list = get_or_create_momentum_tracking(symbol, price)
-            
-            # Track as proven mover (will update last_triggered if already exists)
-            add_proven_mover(symbol)
-            
+
+            # Track as proven mover only if meets highlight criteria
+            # (we don't want to pollute proven movers with non-setup stocks)
+            if meets_highlight_criteria:
+                add_proven_mover(symbol)
+
             results.append(MomentumResult(
                 symbol=symbol,
                 name=stock_info['name'],
@@ -714,18 +734,19 @@ async def run_momentum_scan(
                 gap_percent=round(gap_percent, 2),
                 volume=volume,
                 relative_volume=round(relative_volume, 1),
-                float_shares=stock_info['float_shares'],
+                float_shares=float_shares,  # May be None
                 prev_close=reference_price,  # Shows the reference used (prevclose or today's close)
                 first_seen=first_seen.isoformat(),
                 seconds_on_list=seconds_on_list,
                 hot_price=round(hot_price, 4),
                 is_proven_mover=is_proven,
+                meets_highlight_criteria=meets_highlight_criteria,
                 news=news
             ))
-        
+
         # Sort by gap_percent descending (leading gaper at top)
         results.sort(key=lambda x: x.gap_percent, reverse=True)
-        
+
         # Cleanup old entries that no longer meet criteria
         current_symbols = {r.symbol for r in results}
         with momentum_tracking_lock:
@@ -734,10 +755,10 @@ async def run_momentum_scan(
                     tracking = momentum_tracking[symbol]
                     if (now - tracking["first_seen"]).total_seconds() > 600:
                         del momentum_tracking[symbol]
-        
+
         # Cleanup stale proven movers (runs quickly, just a DELETE query)
         cleanup_proven_movers(PROVEN_MOVER_CLEANUP_DAYS)
-        
+
         return MomentumScanResponse(
             success=True,
             timestamp=now.isoformat(),
@@ -745,7 +766,7 @@ async def run_momentum_scan(
             results=results,
             proven_movers_count=len(proven_movers)
         )
-        
+
     except Exception as e:
         return MomentumScanResponse(
             success=False,
@@ -761,8 +782,8 @@ async def run_rapid_mover_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     min_2min_change: float = Query(10.0, description="Min 2-min % change"),
     min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
-    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window"),
-    require_stability: bool = Query(False, description="Require stable baseline (legacy, disabled)")
+    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window (disabled)"),
+    require_stability: bool = Query(True, description="Require stable baseline before spike")
 ):
     """
     Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
@@ -773,9 +794,8 @@ async def run_rapid_mover_scan(
 
     Quality filters (for NEW entries only):
     - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
-    - min_candle_body: Minimum candle body % in 30-second window (default 3%)
-      This ensures the move has conviction - price moved decisively from open to close
-    - require_stability: Legacy filter, disabled by default
+    - require_stability: Require stable baseline (max 5% range) before spike (default True)
+    - min_candle_body: Candle body filter (disabled by default)
 
     NOTE: No price filter - catches moves at ANY price level.
     This differs from momentum scanner which uses $0.50-$15 range.
@@ -855,18 +875,18 @@ async def run_rapid_mover_scan(
                         filtered_count += 1
                         continue
 
-                    # Candle body filter: ensure decisive move in 30-second window
-                    # This catches moves with conviction vs choppy noise
-                    if min_candle_body > 0:
-                        candle_body_pct, candle_open = get_candle_body(symbol, price)
-                        if candle_body_pct < min_candle_body:
-                            filtered_count += 1
-                            continue
-
-                    # Legacy stability filter (disabled by default)
+                    # Stability filter: require stable baseline before spike
+                    # Filters out stocks that were already volatile/moving
                     if require_stability:
                         is_stable, pre_spike_range = check_pre_spike_stability(symbol)
                         if not is_stable:
+                            filtered_count += 1
+                            continue
+
+                    # Candle body filter (disabled by default)
+                    if min_candle_body > 0:
+                        candle_body_pct, candle_open = get_candle_body(symbol, price)
+                        if candle_body_pct < min_candle_body:
                             filtered_count += 1
                             continue
             
@@ -1017,10 +1037,11 @@ async def get_tracking_stats():
         "retrigger_cooldown_seconds": RAPID_RETRIGGER_COOLDOWN_SECONDS,
         "rapid_filters": {
             "min_volume_delta": MIN_VOLUME_DELTA,
-            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
-            "candle_window_seconds": CANDLE_WINDOW_SECONDS,
+            "require_stability": True,
             "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
-            "stability_window_seconds": STABILITY_WINDOW_SECONDS
+            "stability_window_seconds": STABILITY_WINDOW_SECONDS,
+            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
+            "candle_window_seconds": CANDLE_WINDOW_SECONDS
         }
     }
 
