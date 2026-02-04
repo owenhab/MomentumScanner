@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,17 @@ export default function MomentumScreen() {
     refreshMomentum,
   } = useScanner();
 
+  // Highlight filter (default OFF = show all gappers)
+  const [highlightOnly, setHighlightOnly] = useState(false);
+
+  // Filter momentum results based on highlight toggle
+  const displayMomentumResults = highlightOnly
+    ? momentumResults.filter(r => r.meets_highlight_criteria)
+    : momentumResults;
+
+  // Count highlighted stocks for display
+  const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
+
   const getHeatEmoji = (seconds: number): string => {
     if (seconds < 60) return '🔥';
     if (seconds < 180) return '🔴';
@@ -39,7 +50,8 @@ export default function MomentumScreen() {
     return vol.toString();
   };
 
-  const formatFloat = (shares: number): string => {
+  const formatFloat = (shares: number | null): string => {
+    if (shares === null || shares === undefined) return 'N/A';
     if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
     return `${(shares / 1000).toFixed(0)}K`;
   };
@@ -64,12 +76,18 @@ export default function MomentumScreen() {
   };
 
   const renderStockItem = ({ item }: { item: MomentumResult }) => (
-    <View style={styles.stockCard}>
+    <View style={[
+      styles.stockCard,
+      item.meets_highlight_criteria && styles.stockCardHighlighted
+    ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
           <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
           <View>
-            <Text style={styles.symbol}>{item.symbol}</Text>
+            <View style={styles.symbolRow}>
+              <Text style={styles.symbol}>{item.symbol}</Text>
+              {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+            </View>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
           </View>
         </View>
@@ -138,7 +156,15 @@ export default function MomentumScreen() {
   const ListHeader = () => (
     <View style={styles.header}>
       <View style={styles.titleRow}>
-        <Text style={styles.title}>🚀 Momentum</Text>
+        <View style={styles.titleWithCount}>
+          <Text style={styles.title}>🚀 Momentum</Text>
+          <Text style={styles.countBadge}>
+            {highlightOnly ? highlightedCount : momentumResults.length}
+            {!highlightOnly && highlightedCount > 0 && (
+              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
+            )}
+          </Text>
+        </View>
         <View style={styles.headerRight}>
           <View style={styles.refreshInfo}>
             {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
@@ -153,17 +179,32 @@ export default function MomentumScreen() {
           </TouchableOpacity>
         </View>
       </View>
-      
+
+      {/* Toggle row */}
+      <View style={styles.toggleRow}>
+        <TouchableOpacity
+          style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
+          onPress={() => setHighlightOnly(!highlightOnly)}
+        >
+          <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
+            {highlightOnly ? '✓ Setups Only' : 'All Gappers'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.criteriaBar}>
         <Text style={styles.criteriaText}>
-          {getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float &lt;10M
+          {highlightOnly
+            ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
+            : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
+          }
         </Text>
         {marketMode === 'afterhours' && (
           <Text style={styles.criteriaSubtext}>Gap = change from today's 4PM close</Text>
         )}
       </View>
 
-      {momentumResults.length > 0 && (
+      {displayMomentumResults.length > 0 && (
         <View style={styles.legendRow}>
           <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ 10-20m  🔵 20-30m  ❄️ &gt;30m</Text>
         </View>
@@ -180,9 +221,12 @@ export default function MomentumScreen() {
   const EmptyList = () => (
     <View style={styles.emptyContainer}>
       <Text style={styles.emptyEmoji}>🔍</Text>
-      <Text style={styles.emptyTitle}>No Alerts</Text>
+      <Text style={styles.emptyTitle}>{highlightOnly ? 'No Setups' : 'No Gappers'}</Text>
       <Text style={styles.emptyText}>
-        No stocks currently match your scan criteria. The scanner refreshes every 15 seconds.
+        {highlightOnly
+          ? 'No stocks currently meet the full setup criteria. Try switching to "All Gappers" to see more.'
+          : 'No stocks gapping 20%+ right now. The scanner refreshes every 15 seconds.'
+        }
       </Text>
     </View>
   );
@@ -202,13 +246,13 @@ export default function MomentumScreen() {
   return (
     <View style={styles.container}>
       <FlatList
-        data={momentumResults}
+        data={displayMomentumResults}
         renderItem={renderStockItem}
         keyExtractor={(item) => item.symbol}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
-        scrollEnabled={momentumResults.length > 0}
+        scrollEnabled={displayMomentumResults.length > 0}
       />
     </View>
   );
@@ -444,5 +488,64 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#888',
     lineHeight: 18,
+  },
+  // Highlight toggle and setup styles
+  titleWithCount: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  countBadge: {
+    fontSize: 16,
+    color: '#4ade80',
+    fontWeight: 'bold',
+  },
+  highlightedSubcount: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: 'normal',
+  },
+  toggleRow: {
+    marginBottom: 8,
+  },
+  highlightToggle: {
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    padding: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+  },
+  highlightToggleActive: {
+    backgroundColor: '#2a3a2a',
+    borderColor: '#4ade80',
+  },
+  highlightToggleText: {
+    color: '#666',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  highlightToggleTextActive: {
+    color: '#4ade80',
+  },
+  stockCardHighlighted: {
+    backgroundColor: '#1a2a1a',
+    borderColor: '#4ade80',
+    borderWidth: 2,
+  },
+  symbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  setupBadge: {
+    fontSize: 9,
+    fontWeight: 'bold',
+    color: '#000',
+    backgroundColor: '#4ade80',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
   },
 });
