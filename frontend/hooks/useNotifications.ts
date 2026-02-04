@@ -336,7 +336,7 @@ export function useNotifications() {
       : `⚡ ${symbol} Rapid Mover Detected`;
 
     const body = scanner === 'momentum'
-      ? `$${price.toFixed(2)} | Gap: +${changePercent.toFixed(1)}%`
+      ? `$${price.toFixed(2)} | Gap: ${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(1)}%`
       : `$${price.toFixed(2)} | Move: ${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(1)}% in 2min`;
 
     await Notifications.scheduleNotificationAsync({

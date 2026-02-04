@@ -12,7 +12,9 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict
+from contextlib import asynccontextmanager
 import threading
+import asyncio
 import sys
 import os
 
@@ -21,7 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import (
     MIN_PRICE, MAX_PRICE, MIN_GAP_PERCENT, MIN_RELATIVE_VOLUME, MIN_2MIN_CHANGE,
-    get_quotes, get_scan_universe, get_database_count,
+    HIGHLIGHT_MAX_FLOAT, HIGHLIGHT_MIN_RVOL, HIGHLIGHT_MAX_PRICE, HIGHLIGHT_MIN_PRICE,
+    get_quotes, get_scan_universe, get_all_stocks_universe, get_database_count,
     get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
     get_recent_news, validate_finnhub_key,
     tradier_request,
@@ -34,7 +37,59 @@ from core import (
 )
 from core.config import PRICE_HISTORY_MINUTES, PRICE_HISTORY_SECONDS
 
-app = FastAPI(title="Momentum Scanner API", version="3.7.0")  # Version bump for proven movers
+# Startup API key (optional - for pre-warming cache on startup)
+# Set via environment variable: TRADIER_API_KEY_STARTUP
+STARTUP_API_KEY = os.environ.get("TRADIER_API_KEY_STARTUP")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Startup/shutdown lifecycle manager.
+
+    On startup: Pre-warms price history by fetching quotes for all stocks.
+    This makes the first client request much faster.
+    """
+    print("🚀 Starting Momentum Scanner API...")
+    print(f"📊 Database has {get_database_count()} stocks")
+    print(f"📈 Market mode: {get_market_mode()}")
+
+    # Pre-warm cache if startup API key is available
+    if STARTUP_API_KEY:
+        print("🔥 Pre-warming cache with initial quote fetch...")
+        try:
+            universe = get_all_stocks_universe()
+            symbols = list(universe.keys())
+            print(f"   Fetching quotes for {len(symbols)} symbols...")
+
+            # Fetch quotes concurrently
+            chunks = [symbols[i:i+100] for i in range(0, len(symbols), 100)]
+            semaphore = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
+
+            async def fetch_chunk(chunk):
+                async with semaphore:
+                    loop = asyncio.get_event_loop()
+                    return await loop.run_in_executor(None, get_quotes, chunk, STARTUP_API_KEY)
+
+            results = await asyncio.gather(*[fetch_chunk(chunk) for chunk in chunks])
+            total_quotes = sum(len(r) for r in results)
+            print(f"✅ Pre-warmed with {total_quotes} quotes")
+        except Exception as e:
+            print(f"⚠️  Pre-warm failed (non-fatal): {e}")
+    else:
+        print("ℹ️  No TRADIER_API_KEY_STARTUP env var - skipping pre-warm")
+        print("   (Set this to make first scan faster)")
+
+    yield  # App runs here
+
+    print("👋 Shutting down Momentum Scanner API...")
+
+
+app = FastAPI(
+    title="Momentum Scanner API",
+    version="3.8.0",  # Version bump for concurrent fetching
+    lifespan=lifespan
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,12 +112,19 @@ HOT_RESET_PERCENT = 10.0
 # Rapid mover quality filters
 MIN_VOLUME_DELTA = 5000          # Minimum shares traded during the 2-min move
 STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
-MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike (stable baseline)
+MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
+
+# Candle body filter (disabled - using stability filter instead)
+CANDLE_WINDOW_SECONDS = 30       # Window for synthesized candle (open→close)
+MIN_CANDLE_BODY_PCT = 0.0        # Disabled - set to 0 to skip candle body check
 
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
 PROVEN_MOVER_CLEANUP_DAYS = 30     # Remove after 30 days of inactivity
+
+# Concurrent API fetching configuration
+MAX_CONCURRENT_BATCHES = 10  # Max parallel API calls (be nice to Tradier)
 
 # ============================================
 # MODELS
@@ -82,12 +144,13 @@ class MomentumResult(BaseModel):
     gap_percent: float
     volume: int
     relative_volume: float
-    float_shares: int
+    float_shares: Optional[int] = None  # Now optional - may be None for some stocks
     prev_close: float
     first_seen: str
     seconds_on_list: int
     hot_price: float  # Price when last marked "hot"
     is_proven_mover: bool = False  # True if this stock has triggered before
+    meets_highlight_criteria: bool = False  # True if meets full criteria (float/rvol/price)
     news: list[NewsArticle] = []
 
 class RapidMoverResult(BaseModel):
@@ -96,12 +159,13 @@ class RapidMoverResult(BaseModel):
     name: str
     price: float  # Frozen at trigger time
     change_2min: float  # Frozen at trigger time
-    float_shares: int
+    float_shares: Optional[int] = None  # Now optional - may be None for some stocks
     first_seen: str
     seconds_on_list: int
     hot_price: float  # Price when this hit triggered
     volume_delta: Optional[int] = None  # Frozen at trigger time
     is_hot: bool = False  # True if this was a re-trigger
+    meets_highlight_criteria: bool = False  # True if meets float/price criteria (setup stock)
 
 class MomentumScanResponse(BaseModel):
     success: bool
@@ -244,19 +308,20 @@ def should_log_rapid_hit(symbol: str, current_price: float) -> tuple[bool, bool]
     return True, is_hot
 
 
-def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float, 
-                   float_shares: int, volume_delta: int, is_hot: bool) -> str:
+def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
+                   float_shares: int, volume_delta: int, is_hot: bool,
+                   meets_highlight_criteria: bool = False) -> str:
     """
     Log a new rapid mover hit with frozen data.
     Returns the hit_id.
     """
     global rapid_hit_counter
     now = datetime.now()
-    
+
     with rapid_hits_lock:
         rapid_hit_counter += 1
         hit_id = f"{symbol}_{rapid_hit_counter}"
-        
+
         rapid_hits[hit_id] = {
             "symbol": symbol,
             "name": name,
@@ -265,7 +330,8 @@ def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
             "float_shares": float_shares,
             "volume_delta": volume_delta,
             "first_seen": now,
-            "is_hot": is_hot
+            "is_hot": is_hot,
+            "meets_highlight_criteria": meets_highlight_criteria
         }
     
     # Update last hot price and trigger time
@@ -467,8 +533,99 @@ def check_pre_spike_stability(symbol: str) -> tuple[bool, float]:
         
         range_pct = ((max_price - min_price) / avg_price) * 100
         is_stable = range_pct <= MAX_PRE_SPIKE_RANGE_PCT
-        
+
         return is_stable, round(range_pct, 2)
+
+
+def get_candle_body(symbol: str, current_price: float, window_seconds: int = CANDLE_WINDOW_SECONDS) -> tuple[float, float]:
+    """
+    Calculate a synthesized candle body from price snapshots.
+
+    Uses the oldest price in the window as "open" and current price as "close".
+    Returns (body_pct, open_price) where body_pct = (close - open) / open * 100.
+
+    A positive body_pct means bullish (price went up from open to close).
+    A negative body_pct means bearish (price went down).
+
+    Args:
+        symbol: Stock symbol
+        current_price: Current price (candle close)
+        window_seconds: How far back to look for candle open (default 30s)
+
+    Returns:
+        Tuple of (body_pct, open_price). Returns (0.0, 0.0) if insufficient data.
+    """
+    if not current_price or current_price <= 0:
+        return 0.0, 0.0
+
+    now = datetime.now()
+    window_start = now - timedelta(seconds=window_seconds)
+
+    with price_history_2min_lock:
+        history = price_history_2min.get(symbol, [])
+
+        if not history:
+            return 0.0, 0.0
+
+        # Find prices within the window
+        prices_in_window = [
+            (ts, price) for ts, price in history
+            if ts >= window_start and price > 0
+        ]
+
+        if len(prices_in_window) < 2:
+            return 0.0, 0.0
+
+        # Sort by timestamp and get the oldest price as "open"
+        prices_in_window.sort(key=lambda x: x[0])
+        open_price = prices_in_window[0][1]
+
+        if open_price <= 0:
+            return 0.0, 0.0
+
+        # Calculate body percentage (close - open) / open
+        body_pct = ((current_price - open_price) / open_price) * 100
+
+        return body_pct, open_price
+
+
+# ============================================
+# CONCURRENT QUOTE FETCHING
+# ============================================
+
+async def fetch_quotes_concurrent(symbols: list[str], api_key: str) -> dict:
+    """
+    Fetch quotes for all symbols concurrently in batches.
+
+    Instead of sequential: batch1 -> batch2 -> batch3 (slow)
+    Does concurrent: batch1, batch2, batch3 all at once (fast)
+
+    Uses a semaphore to limit concurrent requests to be nice to Tradier.
+    """
+    if not symbols:
+        return {}
+
+    # Split symbols into chunks of 100
+    chunks = [symbols[i:i+100] for i in range(0, len(symbols), 100)]
+
+    # Semaphore to limit concurrent requests
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
+
+    async def fetch_chunk(chunk: list[str]) -> dict:
+        async with semaphore:
+            # Run the synchronous get_quotes in a thread pool
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, get_quotes, chunk, api_key)
+
+    # Fetch all chunks concurrently
+    results = await asyncio.gather(*[fetch_chunk(chunk) for chunk in chunks])
+
+    # Merge all results
+    all_quotes = {}
+    for chunk_quotes in results:
+        all_quotes.update(chunk_quotes)
+
+    return all_quotes
 
 
 # ============================================
@@ -490,33 +647,40 @@ async def run_momentum_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     x_finnhub_key: Optional[str] = Header(None, description="User's Finnhub API key"),
     min_5min_change: float = Query(0.0, description="Min 5-min % change filter"),
-    require_news: bool = Query(False, description="Only return stocks with news")
+    require_news: bool = Query(False, description="Only return stocks with news"),
+    highlight_only: bool = Query(False, description="Only return stocks meeting highlight criteria")
 ):
     """
-    Run MOMENTUM scan - Gap 20%+, RelVol 5x+ (3x for proven movers), Float <10M.
-    
+    Run MOMENTUM scan - Shows ALL stocks gapping 20%+.
+
+    EXPANDED MODE: Returns all 20%+ gappers regardless of float/volume/price.
+    Each result includes `meets_highlight_criteria` flag indicating if it passes:
+    - Float < 10M
+    - RVol >= 5x (3x for proven movers)
+    - Price $0.50-$20
+
+    Use highlight_only=true to filter to only highlighted stocks (legacy behavior).
+
     Gap calculation varies by session:
     - Premarket: Gap from yesterday's close (prevclose)
-    - Market hours: Gap from yesterday's close (prevclose)  
-    - After-hours: Gap from TODAY'S 4PM close (last)
-    
-    This ensures after-hours shows actual after-hours movement,
-    not the gap from yesterday.
-    
+    - Market hours: Gap from yesterday's close (prevclose)
+    - After-hours: Gap from TODAY'S 4PM close (close field)
+
     Hotness tracking:
     - Timer starts when stock first meets criteria
     - Timer resets if stock moves +10% from its "hot price"
-    
+
     Proven Movers:
     - Stocks that have triggered before get a relaxed RVOL threshold (3x vs 5x)
     - This helps catch repeat runners whose avg_volume got inflated by previous spikes
     - Proven mover status expires after 30 days of inactivity
-    
+
     Works during premarket, market hours, and after-hours sessions.
     """
     try:
-        universe = get_scan_universe()
-        
+        # Use expanded universe (ALL stocks, not just low-float)
+        universe = get_all_stocks_universe()
+
         if not universe:
             return MomentumScanResponse(
                 success=False,
@@ -525,100 +689,118 @@ async def run_momentum_scan(
                 results=[],
                 error="No stocks in database."
             )
-        
+
         market_mode = get_market_mode()
-        
-        # Filter to stocks with avg_volume (needed for relative volume calc)
-        # Note: We no longer require prev_close from database since we use Tradier's live value
-        symbols_with_volume = [
-            s for s, info in universe.items() 
-            if info['avg_volume']
-        ]
-        
-        if not symbols_with_volume:
+
+        # Get all symbols (we no longer filter by avg_volume - stocks without it just get rvol=0)
+        symbols = list(universe.keys())
+
+        if not symbols:
             return MomentumScanResponse(
                 success=False,
                 timestamp=datetime.now().isoformat(),
                 market_mode=market_mode,
                 results=[],
-                error="No stocks with volume data. Run build_float_database.py refresh."
+                error="No stocks in database. Run build_float_database.py first."
             )
-        
-        # Get quotes in batches
-        all_quotes = {}
-        for i in range(0, len(symbols_with_volume), 100):
-            chunk = symbols_with_volume[i:i+100]
-            chunk_quotes = get_quotes(chunk, x_tradier_key)
-            all_quotes.update(chunk_quotes)
-        
+
+        # Get quotes concurrently (much faster than sequential batches)
+        all_quotes = await fetch_quotes_concurrent(symbols, x_tradier_key)
+
         # Get proven movers set (cached for this request)
         proven_movers = get_proven_movers()
-        
+
         results = []
         now = datetime.now()
-        
-        for symbol in symbols_with_volume:
+
+        for symbol in symbols:
             quote = all_quotes.get(symbol)
             if not quote:
                 continue
-            
+
             stock_info = universe[symbol]
             price = quote["price"]
             volume = quote["volume"]
-            
+
             if not price or price <= 0:
                 continue
-            
-            if price < MIN_PRICE or price > MAX_PRICE:
-                continue
-            
+
             # ============================================
             # GAP CALCULATION - Different reference by session
             # ============================================
-            # Premarket/Market: Gap from yesterday's close (prevclose)
-            # After-hours: Gap from TODAY'S 4PM close (last)
+            # Premarket/Market: Gap from yesterday's close
+            # After-hours: Gap from TODAY'S 4PM close (close field)
             #
-            # This ensures after-hours shows actual after-hours movement,
-            # not the gap from yesterday.
-            
+            # IMPORTANT: We prioritize the DATABASE prev_close over Tradier's
+            # prevclose because Tradier's can be stale/wrong after splits.
+            # The database is refreshed daily using historical data which is
+            # always split-adjusted and accurate.
+
             if market_mode == 'afterhours':
                 # After-hours: compare to today's 4 PM close
-                reference_price = quote.get('last')
+                # Use 'close' field (today's regular session close), NOT 'last'
+                # 'last' updates with afterhours trades, making gap calc wrong
+                reference_price = quote.get('close')
                 if not reference_price or reference_price <= 0:
-                    continue
-            else:
-                # Premarket/Market: compare to yesterday's close
-                reference_price = quote.get('prevclose')
-                if not reference_price or reference_price <= 0:
-                    # Fallback to database only if Tradier doesn't have it (rare)
+                    # Fallback to database prev_close if close is null
                     reference_price = stock_info.get('prev_close')
                     if not reference_price or reference_price <= 0:
+                        # Last resort: Tradier's prevclose
+                        reference_price = quote.get('prevclose')
+                        if not reference_price or reference_price <= 0:
+                            continue
+            else:
+                # Premarket/Market: compare to yesterday's close
+                # Use DATABASE prev_close first (accurate, from historical data)
+                # Tradier's prevclose can be wrong after splits/corporate actions
+                reference_price = stock_info.get('prev_close')
+                if not reference_price or reference_price <= 0:
+                    # Fallback to Tradier if database doesn't have it
+                    # This catches stocks that failed to get volume data during refresh
+                    reference_price = quote.get('prevclose')
+                    if not reference_price or reference_price <= 0:
                         continue
-            
+
             gap_percent = ((price - reference_price) / reference_price) * 100
+
+            # ============================================
+            # BASE FILTER: Only 20% gap requirement
+            # ============================================
+            # This is the only hard filter - everything else is for highlighting
             if gap_percent < MIN_GAP_PERCENT:
                 continue
-            
-            avg_vol = stock_info['avg_volume']
+
+            # Calculate relative volume (may be 0 if no avg_volume data)
+            avg_vol = stock_info.get('avg_volume') or 0
             relative_volume = volume / avg_vol if avg_vol > 0 else 0
-            
+
             # ============================================
-            # PROVEN MOVERS - Relaxed RVOL threshold
+            # HIGHLIGHT CRITERIA CALCULATION
             # ============================================
-            # Stocks that have triggered before get a lower threshold (3x vs 5x)
-            # This helps catch repeat runners whose avg_volume got inflated
+            # Determines if this stock meets the full "setup" criteria
+            # Used by UI to visually distinguish quality setups
+
+            float_shares = stock_info.get('float_shares')
             is_proven = symbol in proven_movers
-            rvol_threshold = PROVEN_MOVER_RVOL_THRESHOLD if is_proven else MIN_RELATIVE_VOLUME
-            
-            if relative_volume < rvol_threshold:
+            rvol_threshold = PROVEN_MOVER_RVOL_THRESHOLD if is_proven else HIGHLIGHT_MIN_RVOL
+
+            meets_highlight_criteria = (
+                float_shares is not None and
+                0 < float_shares <= HIGHLIGHT_MAX_FLOAT and
+                relative_volume >= rvol_threshold and
+                HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
+            )
+
+            # If highlight_only mode, skip non-qualifying stocks
+            if highlight_only and not meets_highlight_criteria:
                 continue
-            
+
             record_price_5min(symbol, price)
             change_5min = get_5min_change(symbol, price)
-            
+
             if min_5min_change > 0 and change_5min < min_5min_change:
                 continue
-            
+
             news = []
             if x_finnhub_key:
                 news_data = get_recent_news(symbol, x_finnhub_key)
@@ -628,16 +810,18 @@ async def run_momentum_scan(
                     time=n['time'].isoformat() if hasattr(n['time'], 'isoformat') else str(n['time']),
                     url=n['url']
                 ) for n in news_data]
-            
+
             if require_news and not news:
                 continue
-            
+
             # Get tracking info (with potential hot reset)
             first_seen, hot_price, seconds_on_list = get_or_create_momentum_tracking(symbol, price)
-            
-            # Track as proven mover (will update last_triggered if already exists)
-            add_proven_mover(symbol)
-            
+
+            # Track as proven mover only if meets highlight criteria
+            # (we don't want to pollute proven movers with non-setup stocks)
+            if meets_highlight_criteria:
+                add_proven_mover(symbol)
+
             results.append(MomentumResult(
                 symbol=symbol,
                 name=stock_info['name'],
@@ -646,18 +830,19 @@ async def run_momentum_scan(
                 gap_percent=round(gap_percent, 2),
                 volume=volume,
                 relative_volume=round(relative_volume, 1),
-                float_shares=stock_info['float_shares'],
+                float_shares=float_shares,  # May be None
                 prev_close=reference_price,  # Shows the reference used (prevclose or today's close)
                 first_seen=first_seen.isoformat(),
                 seconds_on_list=seconds_on_list,
                 hot_price=round(hot_price, 4),
                 is_proven_mover=is_proven,
+                meets_highlight_criteria=meets_highlight_criteria,
                 news=news
             ))
-        
+
         # Sort by gap_percent descending (leading gaper at top)
         results.sort(key=lambda x: x.gap_percent, reverse=True)
-        
+
         # Cleanup old entries that no longer meet criteria
         current_symbols = {r.symbol for r in results}
         with momentum_tracking_lock:
@@ -666,10 +851,10 @@ async def run_momentum_scan(
                     tracking = momentum_tracking[symbol]
                     if (now - tracking["first_seen"]).total_seconds() > 600:
                         del momentum_tracking[symbol]
-        
+
         # Cleanup stale proven movers (runs quickly, just a DELETE query)
         cleanup_proven_movers(PROVEN_MOVER_CLEANUP_DAYS)
-        
+
         return MomentumScanResponse(
             success=True,
             timestamp=now.isoformat(),
@@ -677,7 +862,7 @@ async def run_momentum_scan(
             results=results,
             proven_movers_count=len(proven_movers)
         )
-        
+
     except Exception as e:
         return MomentumScanResponse(
             success=False,
@@ -693,26 +878,29 @@ async def run_rapid_mover_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     min_2min_change: float = Query(10.0, description="Min 2-min % change"),
     min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
-    require_stability: bool = Query(True, description="Require stable baseline for new entries")
+    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window (disabled)"),
+    require_stability: bool = Query(True, description="Require stable baseline before spike")
 ):
     """
     Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
-    
+
     Each trigger is logged as a separate "hit" with frozen data.
     The same symbol can appear multiple times if it re-triggers.
     All hits persist indefinitely for review.
-    
+
     Quality filters (for NEW entries only):
     - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
-    - require_stability: Check for stable baseline before spike (default True)
-    
-    NOTE: No price filter - catches moves at ANY price level.
-    This differs from momentum scanner which uses $0.50-$15 range.
-    
+    - require_stability: Require stable baseline (max 5% range) before spike (default True)
+    - min_candle_body: Candle body filter (disabled by default)
+
+    NOTE: No price or float filter - catches moves on ANY stock.
+    Uses expanded universe (all stocks in database).
+
     Works during premarket, market hours, and after-hours sessions.
     """
     try:
-        universe = get_scan_universe()
+        # Use expanded universe (ALL stocks, not just low-float)
+        universe = get_all_stocks_universe()
         market_mode = get_market_mode()
         
         if not universe:
@@ -725,12 +913,9 @@ async def run_rapid_mover_scan(
             )
         
         symbols = list(universe.keys())
-        
-        all_quotes = {}
-        for i in range(0, len(symbols), 100):
-            chunk = symbols[i:i+100]
-            chunk_quotes = get_quotes(chunk, x_tradier_key)
-            all_quotes.update(chunk_quotes)
+
+        # Get quotes concurrently (much faster than sequential batches)
+        all_quotes = await fetch_quotes_concurrent(symbols, x_tradier_key)
         
         filtered_count = 0
         now = datetime.now()
@@ -775,28 +960,48 @@ async def run_rapid_mover_scan(
                 # Check if this symbol has ever triggered before
                 with rapid_last_hot_price_lock:
                     ever_triggered = symbol in rapid_last_hot_price
-                
+
                 if not ever_triggered:
                     # Brand new symbol - apply filters
+
+                    # Volume filter: ensure real volume behind the move
                     if volume_delta < min_volume_delta:
                         filtered_count += 1
                         continue
-                    
+
+                    # Stability filter: require stable baseline before spike
+                    # Filters out stocks that were already volatile/moving
                     if require_stability:
                         is_stable, pre_spike_range = check_pre_spike_stability(symbol)
                         if not is_stable:
                             filtered_count += 1
                             continue
+
+                    # Candle body filter (disabled by default)
+                    if min_candle_body > 0:
+                        candle_body_pct, candle_open = get_candle_body(symbol, price)
+                        if candle_body_pct < min_candle_body:
+                            filtered_count += 1
+                            continue
             
+            # Calculate highlight criteria (float + price only, no rvol for rapid scanner)
+            float_shares = stock_info.get('float_shares')
+            meets_highlight = (
+                float_shares is not None and
+                0 < float_shares <= HIGHLIGHT_MAX_FLOAT and
+                HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
+            )
+
             # Log the hit with frozen data
             log_rapid_hit(
                 symbol=symbol,
                 name=stock_info['name'],
                 price=price,
                 change_2min=change_2min,
-                float_shares=stock_info['float_shares'],
+                float_shares=float_shares,
                 volume_delta=volume_delta,
-                is_hot=is_hot
+                is_hot=is_hot,
+                meets_highlight_criteria=meets_highlight
             )
         
         # Build results from all stored hits
@@ -820,7 +1025,8 @@ async def run_rapid_mover_scan(
                     seconds_on_list=seconds_on_list,
                     hot_price=round(hit_data["price"], 4),
                     volume_delta=hit_data["volume_delta"],
-                    is_hot=is_hot
+                    is_hot=is_hot,
+                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False)
                 ))
         
         # Sort: hot hits first, then by first_seen (newest first)
@@ -935,8 +1141,11 @@ async def get_tracking_stats():
         "retrigger_cooldown_seconds": RAPID_RETRIGGER_COOLDOWN_SECONDS,
         "rapid_filters": {
             "min_volume_delta": MIN_VOLUME_DELTA,
+            "require_stability": True,
             "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
-            "stability_window_seconds": STABILITY_WINDOW_SECONDS
+            "stability_window_seconds": STABILITY_WINDOW_SECONDS,
+            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
+            "candle_window_seconds": CANDLE_WINDOW_SECONDS
         }
     }
 
@@ -975,9 +1184,9 @@ async def debug_quote(
         raw_quote = raw_data.get("quotes", {}).get("quote", {})
         
         market_mode = get_market_mode()
-        
-        # Check database value too
-        universe = get_scan_universe()
+
+        # Check database value too (use expanded universe, not filtered)
+        universe = get_all_stocks_universe()
         db_info = universe.get(symbol, {})
         
         # Determine price source
@@ -988,12 +1197,24 @@ async def debug_quote(
             price_source = "last"
         
         # Determine gap reference based on market mode
+        # Note: We prioritize database prev_close over Tradier's prevclose
+        # because Tradier's can be stale after splits
         if market_mode == 'afterhours':
-            gap_reference = processed_quote.get("last")  # Today's 4 PM close
-            gap_reference_name = "last (today's 4PM close)"
+            gap_reference = processed_quote.get("close")  # Today's 4 PM close
+            gap_reference_name = "close (today's 4PM close)"
+            if not gap_reference or gap_reference <= 0:
+                gap_reference = db_info.get("prev_close")
+                gap_reference_name = "database prev_close (fallback - close was null)"
+                if not gap_reference or gap_reference <= 0:
+                    gap_reference = processed_quote.get("prevclose")
+                    gap_reference_name = "tradier prevclose (last resort)"
         else:
-            gap_reference = processed_quote.get("prevclose")  # Yesterday's close
-            gap_reference_name = "prevclose (yesterday's close)"
+            # Premarket/Market: Use database prev_close first (accurate)
+            gap_reference = db_info.get("prev_close")
+            gap_reference_name = "database prev_close (from historical data)"
+            if not gap_reference or gap_reference <= 0:
+                gap_reference = processed_quote.get("prevclose")
+                gap_reference_name = "tradier prevclose (fallback - not in database)"
         
         # Calculate gap using the correct reference
         gap = None
@@ -1010,6 +1231,7 @@ async def debug_quote(
             "processed_quote": {
                 "price": processed_quote["price"],
                 "last": processed_quote.get("last"),
+                "close": processed_quote.get("close"),  # Today's regular session close
                 "prevclose": processed_quote["prevclose"],
                 "bid": processed_quote["bid"],
                 "ask": processed_quote["ask"],
@@ -1017,6 +1239,7 @@ async def debug_quote(
             },
             "raw_from_tradier": {
                 "last": raw_quote.get("last"),
+                "close": raw_quote.get("close"),  # Today's regular session close
                 "prevclose": raw_quote.get("prevclose"),
                 "bid": raw_quote.get("bid"),
                 "ask": raw_quote.get("ask"),

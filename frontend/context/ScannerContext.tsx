@@ -30,12 +30,13 @@ export type MomentumResult = {
   gap_percent: number;
   volume: number;
   relative_volume: number;
-  float_shares: number;
+  float_shares: number | null;  // Now nullable - may be null for some stocks
   prev_close: number;     // Reference price (yesterday's close OR today's 4PM close for after-hours)
   seconds_on_list: number;
   hot_price: number;
   is_new: boolean;        // First time appearing this session
   is_hot_again: boolean;  // Just reset due to +10% move
+  meets_highlight_criteria: boolean;  // True if meets full criteria (float/rvol/price)
   news: NewsArticle[];
 };
 
@@ -45,12 +46,13 @@ export type RapidMoverResult = {
   name: string;
   price: number;           // Frozen at trigger time
   change_2min: number;     // Frozen at trigger time
-  float_shares: number;
+  float_shares: number | null;  // Now nullable - may be null for some stocks
   first_seen: string;      // ISO timestamp of when this hit triggered
   seconds_on_list: number;
   hot_price: number;       // Price when this hit triggered (same as price)
   volume_delta: number | null;  // Frozen at trigger time
   is_hot: boolean;              // True for first 10 seconds after trigger
+  meets_highlight_criteria: boolean;  // True if meets float/price criteria (setup stock)
   is_new?: boolean;             // Client-side tracking
   is_hot_again?: boolean;       // Client-side tracking
 };
