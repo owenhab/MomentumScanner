@@ -10,6 +10,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
+import NewsModal from '../components/NewsModal';
 
 export default function RapidMoverScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -23,6 +24,20 @@ export default function RapidMoverScreen() {
 
   // Highlight filter (default OFF = show all movers)
   const [highlightOnly, setHighlightOnly] = useState(false);
+
+  // News modal state
+  const [newsModalVisible, setNewsModalVisible] = useState(false);
+  const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
+
+  const openNewsModal = (symbol: string, name: string) => {
+    setSelectedStock({ symbol, name });
+    setNewsModalVisible(true);
+  };
+
+  const closeNewsModal = () => {
+    setNewsModalVisible(false);
+    setSelectedStock(null);
+  };
 
   // Filter rapid results based on highlight toggle
   const displayRapidResults = highlightOnly
@@ -124,16 +139,29 @@ export default function RapidMoverScreen() {
         </View>
       </View>
 
-      {item.volume_delta !== null && item.volume_delta !== undefined && (
-        <View style={styles.volumeRow}>
-          <Text style={styles.volumeLabel}>Vol on move:</Text>
-          <Text style={styles.volumeValue}>
-            {item.volume_delta >= 1000 
-              ? `${(item.volume_delta / 1000).toFixed(1)}K` 
-              : item.volume_delta.toLocaleString()}
-          </Text>
-        </View>
-      )}
+      {/* Bottom row with volume and news button */}
+      <View style={styles.bottomRow}>
+        {item.volume_delta !== null && item.volume_delta !== undefined ? (
+          <View style={styles.volumeInfo}>
+            <Text style={styles.volumeLabel}>Vol on move:</Text>
+            <Text style={styles.volumeValue}>
+              {item.volume_delta >= 1000
+                ? `${(item.volume_delta / 1000).toFixed(1)}K`
+                : item.volume_delta.toLocaleString()}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.volumeInfo} />
+        )}
+        {item.has_fresh_news && (
+          <TouchableOpacity
+            style={styles.newsButton}
+            onPress={() => openNewsModal(item.symbol, item.name)}
+          >
+            <Text style={styles.newsButtonText}>📰 News</Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 
@@ -234,6 +262,14 @@ export default function RapidMoverScreen() {
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayRapidResults.length > 0}
+      />
+
+      {/* News Modal */}
+      <NewsModal
+        visible={newsModalVisible}
+        symbol={selectedStock?.symbol || ''}
+        companyName={selectedStock?.name}
+        onClose={closeNewsModal}
       />
     </View>
   );
@@ -391,15 +427,20 @@ const styles = StyleSheet.create({
     color: '#60a5fa',
     fontFamily: 'monospace',
   },
-  volumeRow: {
+  bottomRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: '#2a2a4a',
+  },
+  volumeInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
+    flex: 1,
   },
   volumeLabel: {
     fontSize: 11,
@@ -409,6 +450,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#a78bfa',
+  },
+  newsButton: {
+    backgroundColor: '#2a2a4a',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  newsButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   positive: {
     color: '#4ade80',

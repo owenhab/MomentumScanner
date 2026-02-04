@@ -26,7 +26,7 @@ from core import (
     HIGHLIGHT_MAX_FLOAT, HIGHLIGHT_MIN_RVOL, HIGHLIGHT_MAX_PRICE, HIGHLIGHT_MIN_PRICE,
     get_quotes, get_scan_universe, get_all_stocks_universe, get_database_count,
     get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
-    get_recent_news, validate_finnhub_key,
+    get_recent_news, get_aggregated_news, check_has_fresh_news,
     tradier_request,
     # Proven movers
     init_proven_movers_table,
@@ -151,6 +151,7 @@ class MomentumResult(BaseModel):
     hot_price: float  # Price when last marked "hot"
     is_proven_mover: bool = False  # True if this stock has triggered before
     meets_highlight_criteria: bool = False  # True if meets full criteria (float/rvol/price)
+    has_fresh_news: bool = False  # True if there's news in the last 24 hours
     news: list[NewsArticle] = []
 
 class RapidMoverResult(BaseModel):
@@ -166,6 +167,7 @@ class RapidMoverResult(BaseModel):
     volume_delta: Optional[int] = None  # Frozen at trigger time
     is_hot: bool = False  # True if this was a re-trigger
     meets_highlight_criteria: bool = False  # True if meets float/price criteria (setup stock)
+    has_fresh_news: bool = False  # True if there's news in the last 24 hours
 
 class MomentumScanResponse(BaseModel):
     success: bool
@@ -310,7 +312,8 @@ def should_log_rapid_hit(symbol: str, current_price: float) -> tuple[bool, bool]
 
 def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
                    float_shares: int, volume_delta: int, is_hot: bool,
-                   meets_highlight_criteria: bool = False) -> str:
+                   meets_highlight_criteria: bool = False,
+                   has_fresh_news: bool = False) -> str:
     """
     Log a new rapid mover hit with frozen data.
     Returns the hit_id.
@@ -331,16 +334,17 @@ def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
             "volume_delta": volume_delta,
             "first_seen": now,
             "is_hot": is_hot,
-            "meets_highlight_criteria": meets_highlight_criteria
+            "meets_highlight_criteria": meets_highlight_criteria,
+            "has_fresh_news": has_fresh_news
         }
-    
+
     # Update last hot price and trigger time
     with rapid_last_hot_price_lock:
         rapid_last_hot_price[symbol] = price
-    
+
     with rapid_last_trigger_time_lock:
         rapid_last_trigger_time[symbol] = now
-    
+
     return hit_id
 
 
@@ -645,7 +649,6 @@ async def health_check():
 @app.get("/scan", response_model=MomentumScanResponse)
 async def run_momentum_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
-    x_finnhub_key: Optional[str] = Header(None, description="User's Finnhub API key"),
     min_5min_change: float = Query(0.0, description="Min 5-min % change filter"),
     require_news: bool = Query(False, description="Only return stocks with news"),
     highlight_only: bool = Query(False, description="Only return stocks meeting highlight criteria")
@@ -801,15 +804,12 @@ async def run_momentum_scan(
             if min_5min_change > 0 and change_5min < min_5min_change:
                 continue
 
+            # Check for fresh news using cached function (fast)
+            # This uses a 10-minute cache to avoid repeated API calls
+            has_fresh_news = check_has_fresh_news(symbol, lookback_hours=24)
+
+            # Build news list for display (empty - frontend fetches on demand)
             news = []
-            if x_finnhub_key:
-                news_data = get_recent_news(symbol, x_finnhub_key)
-                news = [NewsArticle(
-                    headline=n['headline'],
-                    source=n['source'],
-                    time=n['time'].isoformat() if hasattr(n['time'], 'isoformat') else str(n['time']),
-                    url=n['url']
-                ) for n in news_data]
 
             if require_news and not news:
                 continue
@@ -837,6 +837,7 @@ async def run_momentum_scan(
                 hot_price=round(hot_price, 4),
                 is_proven_mover=is_proven,
                 meets_highlight_criteria=meets_highlight_criteria,
+                has_fresh_news=has_fresh_news,
                 news=news
             ))
 
@@ -992,6 +993,9 @@ async def run_rapid_mover_scan(
                 HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
             )
 
+            # Check for fresh news using cached function (fast)
+            has_fresh_news = check_has_fresh_news(symbol, lookback_hours=24)
+
             # Log the hit with frozen data
             log_rapid_hit(
                 symbol=symbol,
@@ -1001,7 +1005,8 @@ async def run_rapid_mover_scan(
                 float_shares=float_shares,
                 volume_delta=volume_delta,
                 is_hot=is_hot,
-                meets_highlight_criteria=meets_highlight
+                meets_highlight_criteria=meets_highlight,
+                has_fresh_news=has_fresh_news
             )
         
         # Build results from all stored hits
@@ -1026,7 +1031,8 @@ async def run_rapid_mover_scan(
                     hot_price=round(hit_data["price"], 4),
                     volume_delta=hit_data["volume_delta"],
                     is_hot=is_hot,
-                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False)
+                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False),
+                    has_fresh_news=hit_data.get("has_fresh_news", False)
                 ))
         
         # Sort: hot hits first, then by first_seen (newest first)
@@ -1061,13 +1067,6 @@ async def validate_tradier_key(x_tradier_key: str = Header(...)):
         if "Invalid" in str(e) or "401" in str(e):
             return ValidateKeyResponse(valid=False, message="Invalid Tradier API key")
         raise HTTPException(status_code=502, detail=str(e))
-
-
-@app.get("/validate-finnhub")
-async def validate_finnhub(x_finnhub_key: str = Header(...)):
-    """Validate that a Finnhub API key works."""
-    is_valid, message = validate_finnhub_key(x_finnhub_key)
-    return ValidateKeyResponse(valid=is_valid, message=message)
 
 
 @app.get("/universe")
@@ -1358,6 +1357,82 @@ async def debug_proven_movers():
         "proven_movers": movers[:50],  # Limit to 50 for readability
         "note": f"Showing {min(len(movers), 50)} of {len(movers)} proven movers"
     }
+
+
+# ============================================
+# NEWS ENDPOINT
+# ============================================
+
+class NewsArticleResponse(BaseModel):
+    headline: str
+    source: str
+    time: str
+    url: str
+    summary: str = ""
+
+
+class NewsResponse(BaseModel):
+    symbol: str
+    articles: list[NewsArticleResponse]
+    source_count: int
+    note: str
+
+
+@app.get("/news/{symbol}")
+async def get_symbol_news(
+    symbol: str,
+    max_articles: int = Query(default=10, ge=1, le=20),
+    lookback_hours: int = Query(default=48, ge=1, le=168),
+):
+    """
+    Get aggregated news for a stock symbol from multiple FREE sources.
+
+    Sources:
+    - Yahoo Finance RSS
+    - Google News RSS
+    - TickerTick API
+
+    No API key required.
+    """
+    try:
+        symbol = symbol.upper()
+
+        # Get company name from database for better Google search
+        universe = get_all_stocks_universe()
+        company_name = universe.get(symbol, {}).get('name', symbol)
+
+        # Fetch aggregated news from free sources
+        articles = get_aggregated_news(
+            symbol=symbol,
+            company_name=company_name,
+            max_articles=max_articles,
+            lookback_hours=lookback_hours
+        )
+
+        # Format response
+        formatted_articles = [
+            NewsArticleResponse(
+                headline=a['headline'],
+                source=a['source'],
+                time=a['time'].isoformat() if hasattr(a['time'], 'isoformat') else str(a['time']),
+                url=a['url'],
+                summary=a.get('summary', '')
+            )
+            for a in articles
+        ]
+
+        # Count unique sources
+        sources = set(a['source'] for a in articles)
+
+        return NewsResponse(
+            symbol=symbol,
+            articles=formatted_articles,
+            source_count=len(sources),
+            note=f"Aggregated from {len(sources)} sources: {', '.join(sorted(sources))}" if sources else "No recent news found"
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"News fetch error: {str(e)}")
 
 
 # ============================================

@@ -1,6 +1,6 @@
 /**
  * SettingsScreen
- * 
+ *
  * Settings screen with per-scanner notification toggles,
  * backend connection status, and account management.
  */
@@ -27,14 +27,13 @@ type SettingsScreenProps = {
 };
 
 export default function SettingsScreen({ navigation }: SettingsScreenProps) {
-  const [hasFinnhubKey, setHasFinnhubKey] = useState(false);
   const [showBackendInput, setShowBackendInput] = useState(false);
   const [backendInput, setBackendInput] = useState('');
-  
-  const { 
-    settings, 
-    updateSetting, 
-    permissionGranted, 
+
+  const {
+    settings,
+    updateSetting,
+    permissionGranted,
     requestPermission,
     isRegisteredWithBackend,
     backendUrl,
@@ -44,24 +43,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
   } = useNotifications();
 
   useEffect(() => {
-    checkFinnhubKey();
-  }, []);
-
-  useEffect(() => {
     if (backendUrl) {
       setBackendInput(backendUrl);
     }
   }, [backendUrl]);
 
-  const checkFinnhubKey = async () => {
-    const key = await SecureStore.getItemAsync('finnhub_api_key');
-    setHasFinnhubKey(!!key);
-  };
-
   const handleDisconnect = () => {
     Alert.alert(
       'Disconnect Account',
-      'This will remove your API keys from this device. You can reconnect at any time.',
+      'This will remove your API key from this device. You can reconnect at any time.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -69,29 +59,10 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           style: 'destructive',
           onPress: async () => {
             await SecureStore.deleteItemAsync('tradier_api_key');
-            await SecureStore.deleteItemAsync('finnhub_api_key');
             navigation.reset({
               index: 0,
               routes: [{ name: 'Setup' }],
             });
-          },
-        },
-      ]
-    );
-  };
-
-  const handleRemoveFinnhub = () => {
-    Alert.alert(
-      'Remove Finnhub Key',
-      'This will disable news headlines on scanner alerts.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            await SecureStore.deleteItemAsync('finnhub_api_key');
-            setHasFinnhubKey(false);
           },
         },
       ]
@@ -113,7 +84,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       }
       await setBackendUrl(url);
       setShowBackendInput(false);
-      
+
       // Try to register with the new URL
       setTimeout(() => {
         retryBackendRegistration();
@@ -147,8 +118,8 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         'You need to enable push notifications to receive alerts.',
         [
           { text: 'Cancel', style: 'cancel' },
-          { 
-            text: 'Enable', 
+          {
+            text: 'Enable',
             onPress: async () => {
               await requestPermission();
             }
@@ -165,32 +136,16 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* Account Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Account</Text>
-        
+
         <View style={styles.card}>
           <View style={styles.row}>
             <View style={styles.rowContent}>
               <Text style={styles.rowTitle}>Tradier API</Text>
-              <Text style={styles.rowSubtitle}>Connected ✓</Text>
+              <Text style={styles.rowSubtitle}>Connected</Text>
             </View>
             <TouchableOpacity onPress={handleDisconnect} style={styles.actionButton}>
               <Text style={styles.disconnectText}>Disconnect</Text>
             </TouchableOpacity>
-          </View>
-          
-          <View style={styles.divider} />
-          
-          <View style={styles.row}>
-            <View style={styles.rowContent}>
-              <Text style={styles.rowTitle}>Finnhub API</Text>
-              <Text style={styles.rowSubtitle}>
-                {hasFinnhubKey ? 'Connected ✓ (News enabled)' : 'Not connected (Optional)'}
-              </Text>
-            </View>
-            {hasFinnhubKey && (
-              <TouchableOpacity onPress={handleRemoveFinnhub} style={styles.actionButton}>
-                <Text style={styles.removeText}>Remove</Text>
-              </TouchableOpacity>
-            )}
           </View>
         </View>
       </View>
@@ -205,7 +160,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             </TouchableOpacity>
           )}
         </View>
-        
+
         {!permissionGranted && (
           <View style={styles.permissionBanner}>
             <Text style={styles.permissionIcon}>🔔</Text>
@@ -221,14 +176,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             <Text style={styles.cardIcon}>📡</Text>
             <Text style={styles.cardTitle}>Background Notifications</Text>
           </View>
-          
+
           <View style={styles.statusRow}>
             <View style={[
-              styles.statusDot, 
+              styles.statusDot,
               isRegisteredWithBackend ? styles.statusDotGreen : styles.statusDotRed
             ]} />
             <Text style={styles.statusText}>
-              {isRegisteredWithBackend 
+              {isRegisteredWithBackend
                 ? 'Connected - notifications work when app is closed'
                 : 'Not connected - notifications only work when app is open'
               }
@@ -247,13 +202,13 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                 autoCorrect={false}
               />
               <View style={styles.inputButtons}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.cancelButton}
                   onPress={() => setShowBackendInput(false)}
                 >
                   <Text style={styles.cancelButtonText}>Cancel</Text>
                 </TouchableOpacity>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.saveButton}
                   onPress={handleSaveBackendUrl}
                 >
@@ -263,7 +218,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             </View>
           ) : (
             <View style={styles.backendActions}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.configureButton}
                 onPress={() => setShowBackendInput(true)}
               >
@@ -271,9 +226,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                   {backendUrl ? 'Change Server' : 'Configure Server'}
                 </Text>
               </TouchableOpacity>
-              
+
               {isRegisteredWithBackend && (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.testButton}
                   onPress={handleTestNotification}
                 >
@@ -287,14 +242,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             <Text style={styles.serverUrl}>Server: {backendUrl}</Text>
           )}
         </View>
-        
+
         {/* Momentum Scanner Notifications */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardIcon}>🚀</Text>
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>New Stock Alert</Text>
@@ -310,9 +265,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               disabled={!permissionGranted}
             />
           </View>
-          
+
           <View style={styles.innerDivider} />
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>Hot Again Alert</Text>
@@ -336,7 +291,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             <Text style={styles.cardIcon}>⚡</Text>
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>New Stock Alert</Text>
@@ -352,9 +307,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               disabled={!permissionGranted}
             />
           </View>
-          
+
           <View style={styles.innerDivider} />
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>Hot Again Alert</Text>
@@ -376,14 +331,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* Scanner Criteria Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Scanner Criteria</Text>
-        
+
         {/* Momentum Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardIcon}>🚀</Text>
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
-          
+
           <View style={styles.criteriaGrid}>
             <View style={styles.criteriaItem}>
               <Text style={styles.criteriaValue}>20%+</Text>
@@ -403,14 +358,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             </View>
           </View>
         </View>
-        
+
         {/* Rapid Mover Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardIcon}>⚡</Text>
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
-          
+
           <View style={styles.criteriaGrid}>
             <View style={styles.criteriaItem}>
               <Text style={styles.criteriaValue}>10%+</Text>
@@ -431,7 +386,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* Heat Legend */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Heat Indicator Legend</Text>
-        
+
         <View style={styles.card}>
           <View style={styles.legendGrid}>
             <View style={styles.legendItem}>
@@ -472,28 +427,18 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* About Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>About</Text>
-        
+
         <View style={styles.card}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.linkRow}
             onPress={() => Linking.openURL('https://tradier.com')}
           >
             <Text style={styles.linkText}>Tradier API Documentation</Text>
             <Text style={styles.linkArrow}>→</Text>
           </TouchableOpacity>
-          
-          <View style={styles.divider} />
-          
-          <TouchableOpacity 
-            style={styles.linkRow}
-            onPress={() => Linking.openURL('https://finnhub.io')}
-          >
-            <Text style={styles.linkText}>Finnhub API Documentation</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
         </View>
-        
-        <Text style={styles.versionText}>Momentum Scanner v1.2.0</Text>
+
+        <Text style={styles.versionText}>Momentum Scanner v1.3.0</Text>
       </View>
     </ScrollView>
   );
@@ -598,18 +543,13 @@ const styles = StyleSheet.create({
   },
   rowSubtitle: {
     fontSize: 12,
-    color: '#666',
+    color: '#4ade80',
   },
   actionButton: {
     padding: 8,
   },
   disconnectText: {
     color: '#f87171',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  removeText: {
-    color: '#fbbf24',
     fontWeight: '600',
     fontSize: 14,
   },

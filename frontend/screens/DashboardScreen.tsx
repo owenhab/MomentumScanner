@@ -5,7 +5,6 @@ import {
   FlatList,
   StyleSheet,
   TouchableOpacity,
-  Linking,
   Dimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -84,9 +83,6 @@ export default function DashboardScreen() {
     }
   };
 
-  const openNewsUrl = (url: string) => {
-    if (url) Linking.openURL(url);
-  };
 
   // Calculate panel width based on how many are visible
   const getPanelWidth = () => {
@@ -105,7 +101,9 @@ export default function DashboardScreen() {
       <View style={styles.splitHeader}>
         <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
         <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
         {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+        <View style={styles.splitHeaderSpacer} />
         <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
       </View>
       <View style={styles.splitStats}>
@@ -114,11 +112,6 @@ export default function DashboardScreen() {
         </Text>
         <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
       </View>
-      {item.news && item.news.length > 0 && (
-        <TouchableOpacity onPress={() => openNewsUrl(item.news[0].url)}>
-          <Text style={styles.splitNews}>📰</Text>
-        </TouchableOpacity>
-      )}
     </View>
   );
 
@@ -132,7 +125,9 @@ export default function DashboardScreen() {
       <View style={styles.splitHeader}>
         <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
         <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
         {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+        <View style={styles.splitHeaderSpacer} />
         <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
       </View>
       <View style={styles.splitStats}>
@@ -499,6 +494,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: 'bold',
     color: '#fff',
+    marginRight: 4,
+  },
+  newsIcon: {
+    fontSize: 10,
+    marginRight: 4,
+  },
+  splitHeaderSpacer: {
     flex: 1,
   },
   splitPrice: {
@@ -514,11 +516,6 @@ const styles = StyleSheet.create({
   splitStat: {
     fontSize: 11,
     color: '#888',
-  },
-  splitNews: {
-    fontSize: 10,
-    marginTop: 2,
-    paddingLeft: 16,
   },
   positive: {
     color: '#4ade80',

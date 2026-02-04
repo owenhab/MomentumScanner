@@ -11,7 +11,6 @@ This package contains all the shared logic used by:
 from .config import (
     TRADIER_API_KEY,
     TRADIER_BASE_URL,
-    FINNHUB_API_KEY,
     MIN_PRICE,
     MAX_PRICE,
     MAX_FLOAT,
@@ -68,7 +67,8 @@ from .scanner import (
 
 from .news import (
     get_recent_news,
-    validate_finnhub_key,
+    get_aggregated_news,
+    check_has_fresh_news,
 )
 
 from .colors import (
@@ -79,7 +79,7 @@ from .colors import (
 
 __all__ = [
     # Config
-    'TRADIER_API_KEY', 'TRADIER_BASE_URL', 'FINNHUB_API_KEY',
+    'TRADIER_API_KEY', 'TRADIER_BASE_URL',
     'MIN_PRICE', 'MAX_PRICE', 'MAX_FLOAT',
     'MIN_GAP_PERCENT', 'MIN_RELATIVE_VOLUME', 'MIN_2MIN_CHANGE',
     'DATABASE_PATH', 'REFRESH_INTERVAL', 'MAX_DISPLAY_STOCKS',
@@ -98,15 +98,15 @@ __all__ = [
     'get_database_connection',
     'init_proven_movers_table', 'get_proven_movers', 'add_proven_mover',
     'cleanup_proven_movers', 'get_proven_movers_stats',
-    
+
     # Scanner
     'get_market_mode', 'is_extended_hours', 'get_et_time',
     'check_momentum_criteria', 'check_rapid_mover_criteria',
     'PriceHistoryTracker', 'AlertTracker',
-    
+
     # News
-    'get_recent_news', 'validate_finnhub_key',
-    
+    'get_recent_news', 'get_aggregated_news', 'check_has_fresh_news',
+
     # Colors
     'Colors', 'format_time_on_list', 'format_float',
 ]
