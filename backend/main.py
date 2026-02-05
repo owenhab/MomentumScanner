@@ -26,7 +26,7 @@ from core import (
     HIGHLIGHT_MAX_FLOAT, HIGHLIGHT_MIN_RVOL, HIGHLIGHT_MAX_PRICE, HIGHLIGHT_MIN_PRICE,
     get_quotes, get_scan_universe, get_all_stocks_universe, get_database_count,
     get_market_mode, check_momentum_criteria, check_rapid_mover_criteria,
-    get_recent_news, validate_finnhub_key,
+    get_recent_news, get_aggregated_news, check_has_fresh_news,
     tradier_request,
     # Proven movers
     init_proven_movers_table,
@@ -115,9 +115,9 @@ STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
 MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
 
-# Candle body filter (disabled - using stability filter instead)
-CANDLE_WINDOW_SECONDS = 30       # Window for synthesized candle (open→close)
-MIN_CANDLE_BODY_PCT = 0.0        # Disabled - set to 0 to skip candle body check
+# Price activity filter - ensures real trading activity (not just single ticks)
+ACTIVITY_WINDOW_SECONDS = 10     # Window to check for price fluctuation
+MIN_PRICE_RANGE_PCT = 1.0        # Minimum price range as % within the window (e.g., 1.0 = 1%)
 
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
@@ -151,6 +151,7 @@ class MomentumResult(BaseModel):
     hot_price: float  # Price when last marked "hot"
     is_proven_mover: bool = False  # True if this stock has triggered before
     meets_highlight_criteria: bool = False  # True if meets full criteria (float/rvol/price)
+    has_fresh_news: bool = False  # True if there's news in the last 24 hours
     news: list[NewsArticle] = []
 
 class RapidMoverResult(BaseModel):
@@ -166,6 +167,7 @@ class RapidMoverResult(BaseModel):
     volume_delta: Optional[int] = None  # Frozen at trigger time
     is_hot: bool = False  # True if this was a re-trigger
     meets_highlight_criteria: bool = False  # True if meets float/price criteria (setup stock)
+    has_fresh_news: bool = False  # True if there's news in the last 24 hours
 
 class MomentumScanResponse(BaseModel):
     success: bool
@@ -310,7 +312,8 @@ def should_log_rapid_hit(symbol: str, current_price: float) -> tuple[bool, bool]
 
 def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
                    float_shares: int, volume_delta: int, is_hot: bool,
-                   meets_highlight_criteria: bool = False) -> str:
+                   meets_highlight_criteria: bool = False,
+                   has_fresh_news: bool = False) -> str:
     """
     Log a new rapid mover hit with frozen data.
     Returns the hit_id.
@@ -331,16 +334,17 @@ def log_rapid_hit(symbol: str, name: str, price: float, change_2min: float,
             "volume_delta": volume_delta,
             "first_seen": now,
             "is_hot": is_hot,
-            "meets_highlight_criteria": meets_highlight_criteria
+            "meets_highlight_criteria": meets_highlight_criteria,
+            "has_fresh_news": has_fresh_news
         }
-    
+
     # Update last hot price and trigger time
     with rapid_last_hot_price_lock:
         rapid_last_hot_price[symbol] = price
-    
+
     with rapid_last_trigger_time_lock:
         rapid_last_trigger_time[symbol] = now
-    
+
     return hit_id
 
 
@@ -537,56 +541,52 @@ def check_pre_spike_stability(symbol: str) -> tuple[bool, float]:
         return is_stable, round(range_pct, 2)
 
 
-def get_candle_body(symbol: str, current_price: float, window_seconds: int = CANDLE_WINDOW_SECONDS) -> tuple[float, float]:
+def has_price_activity(symbol: str) -> tuple[bool, float]:
     """
-    Calculate a synthesized candle body from price snapshots.
+    Check if the stock has real price activity (fluctuation) in the recent window.
 
-    Uses the oldest price in the window as "open" and current price as "close".
-    Returns (body_pct, open_price) where body_pct = (close - open) / open * 100.
-
-    A positive body_pct means bullish (price went up from open to close).
-    A negative body_pct means bearish (price went down).
+    This filters out stocks with no real trading - where the price is just sitting
+    at a single level with no movement. On a chart, these would appear as flat lines
+    or single ticks rather than actual candles with bodies/wicks.
 
     Args:
-        symbol: Stock symbol
-        current_price: Current price (candle close)
-        window_seconds: How far back to look for candle open (default 30s)
+        symbol: Stock symbol to check
 
     Returns:
-        Tuple of (body_pct, open_price). Returns (0.0, 0.0) if insufficient data.
+        Tuple of (has_activity, range_pct) where:
+        - has_activity: True if price range >= MIN_PRICE_RANGE_PCT
+        - range_pct: The actual price range as a percentage within the window
     """
-    if not current_price or current_price <= 0:
-        return 0.0, 0.0
-
     now = datetime.now()
-    window_start = now - timedelta(seconds=window_seconds)
+    window_start = now - timedelta(seconds=ACTIVITY_WINDOW_SECONDS)
 
     with price_history_2min_lock:
         history = price_history_2min.get(symbol, [])
 
         if not history:
-            return 0.0, 0.0
+            return False, 0.0  # No history, reject
 
-        # Find prices within the window
-        prices_in_window = [
-            (ts, price) for ts, price in history
+        # Get prices within the activity window
+        recent_prices = [
+            price for ts, price in history
             if ts >= window_start and price > 0
         ]
 
-        if len(prices_in_window) < 2:
-            return 0.0, 0.0
+        if len(recent_prices) < 2:
+            return False, 0.0  # Need at least 2 price points to measure fluctuation
 
-        # Sort by timestamp and get the oldest price as "open"
-        prices_in_window.sort(key=lambda x: x[0])
-        open_price = prices_in_window[0][1]
+        min_price = min(recent_prices)
+        max_price = max(recent_prices)
 
-        if open_price <= 0:
-            return 0.0, 0.0
+        if min_price <= 0:
+            return False, 0.0
 
-        # Calculate body percentage (close - open) / open
-        body_pct = ((current_price - open_price) / open_price) * 100
+        # Calculate range as percentage of min price
+        range_pct = ((max_price - min_price) / min_price) * 100
 
-        return body_pct, open_price
+        has_activity = range_pct >= MIN_PRICE_RANGE_PCT
+
+        return has_activity, round(range_pct, 2)
 
 
 # ============================================
@@ -645,7 +645,6 @@ async def health_check():
 @app.get("/scan", response_model=MomentumScanResponse)
 async def run_momentum_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
-    x_finnhub_key: Optional[str] = Header(None, description="User's Finnhub API key"),
     min_5min_change: float = Query(0.0, description="Min 5-min % change filter"),
     require_news: bool = Query(False, description="Only return stocks with news"),
     highlight_only: bool = Query(False, description="Only return stocks meeting highlight criteria")
@@ -801,15 +800,12 @@ async def run_momentum_scan(
             if min_5min_change > 0 and change_5min < min_5min_change:
                 continue
 
+            # Check for fresh news using cached function (fast)
+            # This uses a 10-minute cache to avoid repeated API calls
+            has_fresh_news = check_has_fresh_news(symbol, lookback_hours=24)
+
+            # Build news list for display (empty - frontend fetches on demand)
             news = []
-            if x_finnhub_key:
-                news_data = get_recent_news(symbol, x_finnhub_key)
-                news = [NewsArticle(
-                    headline=n['headline'],
-                    source=n['source'],
-                    time=n['time'].isoformat() if hasattr(n['time'], 'isoformat') else str(n['time']),
-                    url=n['url']
-                ) for n in news_data]
 
             if require_news and not news:
                 continue
@@ -837,6 +833,7 @@ async def run_momentum_scan(
                 hot_price=round(hot_price, 4),
                 is_proven_mover=is_proven,
                 meets_highlight_criteria=meets_highlight_criteria,
+                has_fresh_news=has_fresh_news,
                 news=news
             ))
 
@@ -878,8 +875,8 @@ async def run_rapid_mover_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     min_2min_change: float = Query(10.0, description="Min 2-min % change"),
     min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
-    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window (disabled)"),
-    require_stability: bool = Query(True, description="Require stable baseline before spike")
+    require_stability: bool = Query(False, description="Require stable baseline before spike"),
+    require_activity: bool = Query(True, description="Require price fluctuation (filters flat/single-tick stocks)")
 ):
     """
     Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
@@ -891,7 +888,7 @@ async def run_rapid_mover_scan(
     Quality filters (for NEW entries only):
     - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
     - require_stability: Require stable baseline (max 5% range) before spike (default True)
-    - min_candle_body: Candle body filter (disabled by default)
+    - require_activity: Require price fluctuation in 10-sec window (filters noise/flat stocks)
 
     NOTE: No price or float filter - catches moves on ANY stock.
     Uses expanded universe (all stocks in database).
@@ -977,13 +974,14 @@ async def run_rapid_mover_scan(
                             filtered_count += 1
                             continue
 
-                    # Candle body filter (disabled by default)
-                    if min_candle_body > 0:
-                        candle_body_pct, candle_open = get_candle_body(symbol, price)
-                        if candle_body_pct < min_candle_body:
+                    # Activity filter: ensure real price movement (not just single ticks)
+                    # Filters out flat/stale stocks with no actual trading activity
+                    if require_activity:
+                        active, range_cents = has_price_activity(symbol)
+                        if not active:
                             filtered_count += 1
                             continue
-            
+
             # Calculate highlight criteria (float + price only, no rvol for rapid scanner)
             float_shares = stock_info.get('float_shares')
             meets_highlight = (
@@ -991,6 +989,9 @@ async def run_rapid_mover_scan(
                 0 < float_shares <= HIGHLIGHT_MAX_FLOAT and
                 HIGHLIGHT_MIN_PRICE <= price <= HIGHLIGHT_MAX_PRICE
             )
+
+            # Check for fresh news using cached function (fast)
+            has_fresh_news = check_has_fresh_news(symbol, lookback_hours=24)
 
             # Log the hit with frozen data
             log_rapid_hit(
@@ -1001,7 +1002,8 @@ async def run_rapid_mover_scan(
                 float_shares=float_shares,
                 volume_delta=volume_delta,
                 is_hot=is_hot,
-                meets_highlight_criteria=meets_highlight
+                meets_highlight_criteria=meets_highlight,
+                has_fresh_news=has_fresh_news
             )
         
         # Build results from all stored hits
@@ -1026,7 +1028,8 @@ async def run_rapid_mover_scan(
                     hot_price=round(hit_data["price"], 4),
                     volume_delta=hit_data["volume_delta"],
                     is_hot=is_hot,
-                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False)
+                    meets_highlight_criteria=hit_data.get("meets_highlight_criteria", False),
+                    has_fresh_news=hit_data.get("has_fresh_news", False)
                 ))
         
         # Sort: hot hits first, then by first_seen (newest first)
@@ -1061,13 +1064,6 @@ async def validate_tradier_key(x_tradier_key: str = Header(...)):
         if "Invalid" in str(e) or "401" in str(e):
             return ValidateKeyResponse(valid=False, message="Invalid Tradier API key")
         raise HTTPException(status_code=502, detail=str(e))
-
-
-@app.get("/validate-finnhub")
-async def validate_finnhub(x_finnhub_key: str = Header(...)):
-    """Validate that a Finnhub API key works."""
-    is_valid, message = validate_finnhub_key(x_finnhub_key)
-    return ValidateKeyResponse(valid=is_valid, message=message)
 
 
 @app.get("/universe")
@@ -1144,8 +1140,9 @@ async def get_tracking_stats():
             "require_stability": True,
             "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
             "stability_window_seconds": STABILITY_WINDOW_SECONDS,
-            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
-            "candle_window_seconds": CANDLE_WINDOW_SECONDS
+            "require_activity": True,
+            "activity_window_seconds": ACTIVITY_WINDOW_SECONDS,
+            "min_price_range_pct": MIN_PRICE_RANGE_PCT
         }
     }
 
@@ -1358,6 +1355,82 @@ async def debug_proven_movers():
         "proven_movers": movers[:50],  # Limit to 50 for readability
         "note": f"Showing {min(len(movers), 50)} of {len(movers)} proven movers"
     }
+
+
+# ============================================
+# NEWS ENDPOINT
+# ============================================
+
+class NewsArticleResponse(BaseModel):
+    headline: str
+    source: str
+    time: str
+    url: str
+    summary: str = ""
+
+
+class NewsResponse(BaseModel):
+    symbol: str
+    articles: list[NewsArticleResponse]
+    source_count: int
+    note: str
+
+
+@app.get("/news/{symbol}")
+async def get_symbol_news(
+    symbol: str,
+    max_articles: int = Query(default=10, ge=1, le=20),
+    lookback_hours: int = Query(default=48, ge=1, le=168),
+):
+    """
+    Get aggregated news for a stock symbol from multiple FREE sources.
+
+    Sources:
+    - Yahoo Finance RSS
+    - Google News RSS
+    - TickerTick API
+
+    No API key required.
+    """
+    try:
+        symbol = symbol.upper()
+
+        # Get company name from database for better Google search
+        universe = get_all_stocks_universe()
+        company_name = universe.get(symbol, {}).get('name', symbol)
+
+        # Fetch aggregated news from free sources
+        articles = get_aggregated_news(
+            symbol=symbol,
+            company_name=company_name,
+            max_articles=max_articles,
+            lookback_hours=lookback_hours
+        )
+
+        # Format response
+        formatted_articles = [
+            NewsArticleResponse(
+                headline=a['headline'],
+                source=a['source'],
+                time=a['time'].isoformat() if hasattr(a['time'], 'isoformat') else str(a['time']),
+                url=a['url'],
+                summary=a.get('summary', '')
+            )
+            for a in articles
+        ]
+
+        # Count unique sources
+        sources = set(a['source'] for a in articles)
+
+        return NewsResponse(
+            symbol=symbol,
+            articles=formatted_articles,
+            source_count=len(sources),
+            note=f"Aggregated from {len(sources)} sources: {', '.join(sorted(sources))}" if sources else "No recent news found"
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"News fetch error: {str(e)}")
 
 
 # ============================================

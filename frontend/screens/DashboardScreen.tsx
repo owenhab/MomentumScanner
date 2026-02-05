@@ -5,7 +5,6 @@ import {
   FlatList,
   StyleSheet,
   TouchableOpacity,
-  Linking,
   Dimensions,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -74,19 +73,16 @@ export default function DashboardScreen() {
   const getMarketModeDisplay = () => {
     switch (marketMode) {
       case 'premarket':
-        return '📊 PRE-MARKET';
+        return '🌅 PRE-MARKET';
       case 'afterhours':
         return '🌙 AFTER-HOURS';
       case 'market':
-        return '📈 MARKET HOURS';
+        return '☀️ MARKET HOURS';
       default:
-        return '⏸️ CLOSED';
+        return '🌠 CLOSED';
     }
   };
 
-  const openNewsUrl = (url: string) => {
-    if (url) Linking.openURL(url);
-  };
 
   // Calculate panel width based on how many are visible
   const getPanelWidth = () => {
@@ -105,7 +101,9 @@ export default function DashboardScreen() {
       <View style={styles.splitHeader}>
         <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
         <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
         {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+        <View style={styles.splitHeaderSpacer} />
         <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
       </View>
       <View style={styles.splitStats}>
@@ -114,11 +112,6 @@ export default function DashboardScreen() {
         </Text>
         <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
       </View>
-      {item.news && item.news.length > 0 && (
-        <TouchableOpacity onPress={() => openNewsUrl(item.news[0].url)}>
-          <Text style={styles.splitNews}>📰</Text>
-        </TouchableOpacity>
-      )}
     </View>
   );
 
@@ -132,7 +125,9 @@ export default function DashboardScreen() {
       <View style={styles.splitHeader}>
         <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
         <Text style={styles.splitSymbol}>{item.symbol}</Text>
+        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
         {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+        <View style={styles.splitHeaderSpacer} />
         <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
       </View>
       <View style={styles.splitStats}>
@@ -201,45 +196,21 @@ export default function DashboardScreen() {
     </View>
   );
 
-  const MomentumPanel = () => (
-    <View style={[styles.panel, { width: getPanelWidth() }]}>
-      <FlatList
-        data={displayMomentumResults}
-        renderItem={renderMomentumItem}
-        keyExtractor={(item) => `mom-${item.symbol}`}
-        style={styles.panelList}
-        ListHeaderComponent={MomentumHeader}
-        stickyHeaderIndices={[0]}
-        ListEmptyComponent={
-          <View style={styles.emptyPanel}>
-            <Text style={styles.emptyText}>
-              {highlightOnly ? 'No setups' : 'No gappers'}
-            </Text>
-          </View>
-        }
-        showsVerticalScrollIndicator={false}
-      />
+  const panelWidth = getPanelWidth();
+
+  const MomentumEmptyComponent = (
+    <View style={styles.emptyPanel}>
+      <Text style={styles.emptyText}>
+        {highlightOnly ? 'No setups' : 'No gappers'}
+      </Text>
     </View>
   );
 
-  const RapidPanel = () => (
-    <View style={[styles.panel, { width: getPanelWidth() }]}>
-      <FlatList
-        data={displayRapidResults}
-        renderItem={renderRapidItem}
-        keyExtractor={(item) => item.hit_id}
-        style={styles.panelList}
-        ListHeaderComponent={RapidHeader}
-        stickyHeaderIndices={[0]}
-        ListEmptyComponent={
-          <View style={styles.emptyPanel}>
-            <Text style={styles.emptyText}>
-              {highlightOnly ? 'No setups' : 'No movers'}
-            </Text>
-          </View>
-        }
-        showsVerticalScrollIndicator={false}
-      />
+  const RapidEmptyComponent = (
+    <View style={styles.emptyPanel}>
+      <Text style={styles.emptyText}>
+        {highlightOnly ? 'No setups' : 'No movers'}
+      </Text>
     </View>
   );
 
@@ -247,16 +218,6 @@ export default function DashboardScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <View style={styles.titleWithIndicator}>
-            <Text style={styles.title}>📊 Dashboard</Text>
-            {isRefreshing && <Text style={styles.headerRefreshingDot}>●</Text>}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
-          </TouchableOpacity>
-        </View>
-        
         <View style={styles.marketBadge}>
           <Text style={styles.marketText}>
             {getMarketModeDisplay()}
@@ -299,8 +260,34 @@ export default function DashboardScreen() {
 
       {/* Split Screen Panels */}
       <View style={styles.panelsContainer}>
-        {showMomentum && <MomentumPanel />}
-        {showRapid && <RapidPanel />}
+        {showMomentum && (
+          <View style={[styles.panel, { width: panelWidth }]}>
+            <FlatList
+              data={displayMomentumResults}
+              renderItem={renderMomentumItem}
+              keyExtractor={(item) => `mom-${item.symbol}`}
+              style={styles.panelList}
+              ListHeaderComponent={MomentumHeader}
+              stickyHeaderIndices={[0]}
+              ListEmptyComponent={MomentumEmptyComponent}
+              showsVerticalScrollIndicator={false}
+            />
+          </View>
+        )}
+        {showRapid && (
+          <View style={[styles.panel, { width: panelWidth }]}>
+            <FlatList
+              data={displayRapidResults}
+              renderItem={renderRapidItem}
+              keyExtractor={(item) => item.hit_id}
+              style={styles.panelList}
+              ListHeaderComponent={RapidHeader}
+              stickyHeaderIndices={[0]}
+              ListEmptyComponent={RapidEmptyComponent}
+              showsVerticalScrollIndicator={false}
+            />
+          </View>
+        )}
         {!showMomentum && !showRapid && (
           <View style={styles.noPanels}>
             <Text style={styles.noPanelsEmoji}>👆</Text>
@@ -327,30 +314,6 @@ const styles = StyleSheet.create({
   header: {
     padding: 12,
     paddingBottom: 8,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  titleWithIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerRefreshingDot: {
-    color: '#4ade80',
-    fontSize: 12,
-  },
-  settingsButton: {
-    fontSize: 20,
-    padding: 4,
   },
   marketBadge: {
     backgroundColor: '#1a1a2e',
@@ -499,6 +462,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: 'bold',
     color: '#fff',
+    marginRight: 4,
+  },
+  newsIcon: {
+    fontSize: 10,
+    marginRight: 4,
+  },
+  splitHeaderSpacer: {
     flex: 1,
   },
   splitPrice: {
@@ -514,11 +484,6 @@ const styles = StyleSheet.create({
   splitStat: {
     fontSize: 11,
     color: '#888',
-  },
-  splitNews: {
-    fontSize: 10,
-    marginTop: 2,
-    paddingLeft: 16,
   },
   positive: {
     color: '#4ade80',

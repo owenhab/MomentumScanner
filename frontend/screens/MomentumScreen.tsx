@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult } from '../context/ScannerContext';
+import NewsModal from '../components/NewsModal';
 
 export default function MomentumScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -25,6 +26,20 @@ export default function MomentumScreen() {
 
   // Highlight filter (default OFF = show all gappers)
   const [highlightOnly, setHighlightOnly] = useState(false);
+
+  // News modal state
+  const [newsModalVisible, setNewsModalVisible] = useState(false);
+  const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
+
+  const openNewsModal = (symbol: string, name: string) => {
+    setSelectedStock({ symbol, name });
+    setNewsModalVisible(true);
+  };
+
+  const closeNewsModal = () => {
+    setNewsModalVisible(false);
+    setSelectedStock(null);
+  };
 
   // Filter momentum results based on highlight toggle
   const displayMomentumResults = highlightOnly
@@ -65,13 +80,13 @@ export default function MomentumScreen() {
   const getMarketModeDisplay = () => {
     switch (marketMode) {
       case 'premarket':
-        return '📊 PRE-MARKET';
+        return '🌅 PRE-MARKET';
       case 'afterhours':
         return '🌙 AFTER-HOURS';
       case 'market':
-        return '📈 MARKET HOURS';
+        return '☀️ MARKET HOURS';
       default:
-        return '⏸️ CLOSED';
+        return '🌠 CLOSED';
     }
   };
 
@@ -126,79 +141,51 @@ export default function MomentumScreen() {
         </View>
       </View>
 
-      {/* Reference price indicator */}
-      {item.prev_close && (
-        <View style={styles.hotPriceRow}>
-          <Text style={styles.hotPriceLabel}>
-            {marketMode === 'afterhours' ? `4PM Close: $${item.prev_close.toFixed(2)}` : `Prev Close: $${item.prev_close.toFixed(2)}`}
-          </Text>
-          <Text style={styles.hotPriceNote}>
-            Hot @ ${item.hot_price.toFixed(2)} • +10% = ${(item.hot_price * 1.1).toFixed(2)}
-          </Text>
-        </View>
-      )}
-
-      {/* News Section */}
-      {item.news && item.news.length > 0 && (
-        <TouchableOpacity 
-          style={styles.newsContainer}
-          onPress={() => openNewsUrl(item.news[0].url)}
-        >
-          <Text style={styles.newsIcon}>📰</Text>
-          <Text style={styles.newsHeadline} numberOfLines={2}>
-            {item.news[0].headline}
-          </Text>
-        </TouchableOpacity>
-      )}
+      {/* Reference price indicator + News button row */}
+      <View style={styles.bottomRow}>
+        {item.prev_close ? (
+          <View style={styles.hotPriceInfo}>
+            <Text style={styles.hotPriceLabel}>
+              {marketMode === 'afterhours' ? `4PM Close: $${item.prev_close.toFixed(2)}` : `Prev Close: $${item.prev_close.toFixed(2)}`}
+            </Text>
+            <Text style={styles.hotPriceNote}>
+              Hot @ ${item.hot_price.toFixed(2)} • +10% = ${(item.hot_price * 1.1).toFixed(2)}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.hotPriceInfo} />
+        )}
+        {item.has_fresh_news && (
+          <TouchableOpacity
+            style={styles.newsButton}
+            onPress={() => openNewsModal(item.symbol, item.name)}
+          >
+            <Text style={styles.newsButtonText}>📰 News</Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 
   const ListHeader = () => (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleWithCount}>
-          <Text style={styles.title}>🚀 Momentum</Text>
-          <Text style={styles.countBadge}>
-            {highlightOnly ? highlightedCount : momentumResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
+      <View style={styles.criteriaBar}>
+        <View style={styles.criteriaRow}>
+          <Text style={styles.criteriaText}>
+            {highlightOnly
+              ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
+              : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
+            }
           </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <View style={styles.refreshInfo}>
-            {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
-            {momentumLastUpdate && (
-              <Text style={styles.lastUpdate}>
-                {momentumLastUpdate.toLocaleTimeString()}
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
+          <TouchableOpacity
+            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
+            onPress={() => setHighlightOnly(!highlightOnly)}
+          >
+            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
+              {highlightOnly ? 'Setups' : 'All'}
+            </Text>
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* Toggle row */}
-      <View style={styles.toggleRow}>
-        <TouchableOpacity
-          style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-          onPress={() => setHighlightOnly(!highlightOnly)}
-        >
-          <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-            {highlightOnly ? '✓ Setups Only' : 'All Gappers'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.criteriaBar}>
-        <Text style={styles.criteriaText}>
-          {highlightOnly
-            ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
-            : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
-          }
-        </Text>
         {marketMode === 'afterhours' && (
           <Text style={styles.criteriaSubtext}>Gap = change from today's 4PM close</Text>
         )}
@@ -254,6 +241,14 @@ export default function MomentumScreen() {
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayMomentumResults.length > 0}
       />
+
+      {/* News Modal */}
+      <NewsModal
+        visible={newsModalVisible}
+        symbol={selectedStock?.symbol || ''}
+        companyName={selectedStock?.name}
+        onClose={closeNewsModal}
+      />
     </View>
   );
 }
@@ -270,48 +265,21 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 16,
   },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  refreshInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  refreshingDot: {
-    color: '#4ade80',
-    fontSize: 10,
-  },
-  lastUpdate: {
-    fontSize: 12,
-    color: '#666',
-  },
-  settingsButton: {
-    fontSize: 20,
-  },
   criteriaBar: {
     backgroundColor: '#1a1a2e',
     borderRadius: 8,
     padding: 10,
     marginBottom: 8,
   },
+  criteriaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   criteriaText: {
     color: '#888',
     fontSize: 12,
-    textAlign: 'center',
+    flex: 1,
   },
   criteriaSubtext: {
     color: '#f59e0b',
@@ -405,7 +373,7 @@ const styles = StyleSheet.create({
   negative: {
     color: '#f87171',
   },
-  hotPriceRow: {
+  bottomRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -413,6 +381,9 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#2a2a4a',
+  },
+  hotPriceInfo: {
+    flex: 1,
   },
   hotPriceLabel: {
     fontSize: 12,
@@ -422,6 +393,18 @@ const styles = StyleSheet.create({
   hotPriceNote: {
     fontSize: 10,
     color: '#666',
+  },
+  newsButton: {
+    backgroundColor: '#2a2a4a',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  newsButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   emptyContainer: {
     alignItems: 'center',
@@ -471,50 +454,14 @@ const styles = StyleSheet.create({
     color: '#000',
     fontWeight: 'bold',
   },
-  newsContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a4a',
-  },
-  newsIcon: {
-    fontSize: 14,
-    marginRight: 8,
-  },
-  newsHeadline: {
-    flex: 1,
-    fontSize: 12,
-    color: '#888',
-    lineHeight: 18,
-  },
-  // Highlight toggle and setup styles
-  titleWithCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  countBadge: {
-    fontSize: 16,
-    color: '#4ade80',
-    fontWeight: 'bold',
-  },
-  highlightedSubcount: {
-    color: '#4ade80',
-    fontSize: 14,
-    fontWeight: 'normal',
-  },
-  toggleRow: {
-    marginBottom: 8,
-  },
   highlightToggle: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    padding: 10,
-    alignItems: 'center',
+    backgroundColor: '#2a2a4a',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 8,
     borderWidth: 1,
-    borderColor: '#2a2a4a',
+    borderColor: '#3a3a5a',
   },
   highlightToggleActive: {
     backgroundColor: '#2a3a2a',
@@ -522,7 +469,7 @@ const styles = StyleSheet.create({
   },
   highlightToggleText: {
     color: '#666',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   highlightToggleTextActive: {

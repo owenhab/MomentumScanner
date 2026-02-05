@@ -5,11 +5,13 @@ import {
   FlatList,
   StyleSheet,
   TouchableOpacity,
+  TextInput,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
+import NewsModal from '../components/NewsModal';
 
 export default function RapidMoverScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -19,18 +21,53 @@ export default function RapidMoverScreen() {
     rapidLastUpdate,
     rapidError,
     refreshRapid,
+    marketMode,
   } = useScanner();
 
   // Highlight filter (default OFF = show all movers)
   const [highlightOnly, setHighlightOnly] = useState(false);
 
-  // Filter rapid results based on highlight toggle
-  const displayRapidResults = highlightOnly
-    ? rapidResults.filter(r => r.meets_highlight_criteria)
-    : rapidResults;
+  // Symbol search filter
+  const [symbolSearch, setSymbolSearch] = useState('');
+
+  // News modal state
+  const [newsModalVisible, setNewsModalVisible] = useState(false);
+  const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
+
+  const openNewsModal = (symbol: string, name: string) => {
+    setSelectedStock({ symbol, name });
+    setNewsModalVisible(true);
+  };
+
+  const closeNewsModal = () => {
+    setNewsModalVisible(false);
+    setSelectedStock(null);
+  };
+
+  // Filter rapid results based on highlight toggle and symbol search
+  const displayRapidResults = rapidResults.filter(r => {
+    // Apply highlight filter
+    if (highlightOnly && !r.meets_highlight_criteria) return false;
+    // Apply symbol search filter (case-insensitive)
+    if (symbolSearch.trim() && !r.symbol.toLowerCase().includes(symbolSearch.trim().toLowerCase())) return false;
+    return true;
+  });
 
   // Count highlighted stocks for display
   const highlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
+
+  const getMarketModeDisplay = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return '🌅 PRE-MARKET';
+      case 'afterhours':
+        return '🌙 AFTER-HOURS';
+      case 'market':
+        return '☀️ MARKET HOURS';
+      default:
+        return '🌠 CLOSED';
+    }
+  };
 
   const getHeatEmoji = (item: RapidMoverResult): string => {
     // If is_hot flag is set, always show fire emoji
@@ -124,65 +161,51 @@ export default function RapidMoverScreen() {
         </View>
       </View>
 
-      {item.volume_delta !== null && item.volume_delta !== undefined && (
-        <View style={styles.volumeRow}>
-          <Text style={styles.volumeLabel}>Vol on move:</Text>
-          <Text style={styles.volumeValue}>
-            {item.volume_delta >= 1000 
-              ? `${(item.volume_delta / 1000).toFixed(1)}K` 
-              : item.volume_delta.toLocaleString()}
-          </Text>
-        </View>
-      )}
+      {/* Bottom row with volume and news button */}
+      <View style={styles.bottomRow}>
+        {item.volume_delta !== null && item.volume_delta !== undefined ? (
+          <View style={styles.volumeInfo}>
+            <Text style={styles.volumeLabel}>Vol on move:</Text>
+            <Text style={styles.volumeValue}>
+              {item.volume_delta >= 1000
+                ? `${(item.volume_delta / 1000).toFixed(1)}K`
+                : item.volume_delta.toLocaleString()}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.volumeInfo} />
+        )}
+        {item.has_fresh_news && (
+          <TouchableOpacity
+            style={styles.newsButton}
+            onPress={() => openNewsModal(item.symbol, item.name)}
+          >
+            <Text style={styles.newsButtonText}>📰 News</Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 
   const ListHeader = () => (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleWithCount}>
-          <Text style={styles.title}>⚡ Rapid Movers</Text>
-          <Text style={styles.countBadge}>
-            {highlightOnly ? highlightedCount : rapidResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
+      <View style={styles.criteriaBar}>
+        <View style={styles.criteriaRow}>
+          <Text style={styles.criteriaText}>
+            {highlightOnly
+              ? `${getMarketModeDisplay()} • 7%+ in 2 min • Float <10M • $0.50-$20`
+              : `${getMarketModeDisplay()} • 7%+ in 2 minutes • All floats`
+            }
           </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <View style={styles.refreshInfo}>
-            {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
-            {rapidLastUpdate && (
-              <Text style={styles.lastUpdate}>
-                {rapidLastUpdate.toLocaleTimeString()}
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
+          <TouchableOpacity
+            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
+            onPress={() => setHighlightOnly(!highlightOnly)}
+          >
+            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
+              {highlightOnly ? 'Setups' : 'All'}
+            </Text>
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* Toggle row */}
-      <View style={styles.toggleRow}>
-        <TouchableOpacity
-          style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-          onPress={() => setHighlightOnly(!highlightOnly)}
-        >
-          <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-            {highlightOnly ? '✓ Setups Only' : 'All Movers'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.criteriaBar}>
-        <Text style={styles.criteriaText}>
-          {highlightOnly
-            ? 'Stocks moving 7%+ in 2 min • Float <10M • $0.50-$20'
-            : 'Stocks moving 7%+ in 2 minutes • All floats'
-          }
-        </Text>
       </View>
 
       {displayRapidResults.length > 0 && (
@@ -226,6 +249,30 @@ export default function RapidMoverScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Fixed header with search - outside FlatList to prevent keyboard dismissal */}
+      <View style={styles.fixedHeader}>
+        {/* Symbol search input */}
+        <View style={styles.searchContainer}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search symbol..."
+            placeholderTextColor="#666"
+            value={symbolSearch}
+            onChangeText={setSymbolSearch}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          {symbolSearch.length > 0 && (
+            <TouchableOpacity
+              style={styles.clearButton}
+              onPress={() => setSymbolSearch('')}
+            >
+              <Text style={styles.clearButtonText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
       <FlatList
         data={displayRapidResults}
         renderItem={renderStockItem}
@@ -234,6 +281,15 @@ export default function RapidMoverScreen() {
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayRapidResults.length > 0}
+        keyboardShouldPersistTaps="handled"
+      />
+
+      {/* News Modal */}
+      <NewsModal
+        visible={newsModalVisible}
+        symbol={selectedStock?.symbol || ''}
+        companyName={selectedStock?.name}
+        onClose={closeNewsModal}
       />
     </View>
   );
@@ -244,44 +300,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0f0f1a',
   },
+  fixedHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
+    backgroundColor: '#0f0f1a',
+  },
   listContent: {
-    padding: 16,
+    paddingHorizontal: 16,
     paddingBottom: 100,
   },
   header: {
     marginBottom: 16,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  refreshInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  refreshingDot: {
-    color: '#4ade80',
-    fontSize: 10,
-  },
-  lastUpdate: {
-    fontSize: 12,
-    color: '#666',
-  },
-  settingsButton: {
-    fontSize: 20,
   },
   criteriaBar: {
     backgroundColor: '#1a1a2e',
@@ -289,10 +319,15 @@ const styles = StyleSheet.create({
     padding: 10,
     marginBottom: 8,
   },
+  criteriaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   criteriaText: {
     color: '#888',
     fontSize: 12,
-    textAlign: 'center',
+    flex: 1,
   },
   legendRow: {
     paddingVertical: 4,
@@ -391,15 +426,20 @@ const styles = StyleSheet.create({
     color: '#60a5fa',
     fontFamily: 'monospace',
   },
-  volumeRow: {
+  bottomRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: '#2a2a4a',
+  },
+  volumeInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
+    flex: 1,
   },
   volumeLabel: {
     fontSize: 11,
@@ -409,6 +449,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#a78bfa',
+  },
+  newsButton: {
+    backgroundColor: '#2a2a4a',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  newsButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   positive: {
     color: '#4ade80',
@@ -464,32 +516,14 @@ const styles = StyleSheet.create({
     color: '#000',
     fontWeight: 'bold',
   },
-  // Toggle and count styles
-  titleWithCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  countBadge: {
-    fontSize: 16,
-    color: '#4ade80',
-    fontWeight: 'bold',
-  },
-  highlightedSubcount: {
-    color: '#4ade80',
-    fontSize: 14,
-    fontWeight: 'normal',
-  },
-  toggleRow: {
-    marginBottom: 8,
-  },
   highlightToggle: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    padding: 10,
-    alignItems: 'center',
+    backgroundColor: '#2a2a4a',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 8,
     borderWidth: 1,
-    borderColor: '#2a2a4a',
+    borderColor: '#3a3a5a',
   },
   highlightToggleActive: {
     backgroundColor: '#2a3a2a',
@@ -497,10 +531,34 @@ const styles = StyleSheet.create({
   },
   highlightToggleText: {
     color: '#666',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   highlightToggleTextActive: {
     color: '#4ade80',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+    marginBottom: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  clearButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  clearButtonText: {
+    color: '#666',
+    fontSize: 14,
   },
 });

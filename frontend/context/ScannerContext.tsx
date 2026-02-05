@@ -9,7 +9,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import * as SecureStore from 'expo-secure-store';
 
 // UPDATE THIS to your deployed API URL
-const API_URL = 'http://192.168.1.185:8000';
+export const API_URL = 'http://192.168.1.185:8000';
 
 // Refresh intervals
 const MOMENTUM_REFRESH_MS = 15000; // 15 seconds
@@ -37,6 +37,7 @@ export type MomentumResult = {
   is_new: boolean;        // First time appearing this session
   is_hot_again: boolean;  // Just reset due to +10% move
   meets_highlight_criteria: boolean;  // True if meets full criteria (float/rvol/price)
+  has_fresh_news: boolean;  // True if there's news in the last 24 hours
   news: NewsArticle[];
 };
 
@@ -53,6 +54,7 @@ export type RapidMoverResult = {
   volume_delta: number | null;  // Frozen at trigger time
   is_hot: boolean;              // True for first 10 seconds after trigger
   meets_highlight_criteria: boolean;  // True if meets float/price criteria (setup stock)
+  has_fresh_news: boolean;      // True if there's news in the last 24 hours
   is_new?: boolean;             // Client-side tracking
   is_hot_again?: boolean;       // Client-side tracking
 };
@@ -136,8 +138,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   // Fetch momentum scan results
   const refreshMomentum = useCallback(async () => {
     const tradierKey = await SecureStore.getItemAsync('tradier_api_key');
-    const finnhubKey = await SecureStore.getItemAsync('finnhub_api_key');
-    
+
     if (!tradierKey) {
       setMomentumError('No API key configured');
       return;
@@ -150,9 +151,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
       const headers: Record<string, string> = {
         'X-Tradier-Key': tradierKey,
       };
-      if (finnhubKey) {
-        headers['X-Finnhub-Key'] = finnhubKey;
-      }
 
       const response = await fetch(`${API_URL}/scan`, { headers });
       const data = await response.json();
@@ -293,7 +291,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
 
   const clearApiKey = useCallback(async () => {
     await SecureStore.deleteItemAsync('tradier_api_key');
-    await SecureStore.deleteItemAsync('finnhub_api_key');
     setHasApiKey(false);
     setMomentumResults([]);
     setRapidResults([]);
@@ -307,8 +304,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
 
   // Auto-refresh intervals
   useEffect(() => {
-    console.log('🔄 Interval useEffect triggered at', new Date().toLocaleTimeString());
-    
     if (!hasApiKey) return;
 
     // Initial fetch
@@ -320,7 +315,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     const rapidInterval = setInterval(refreshRapid, RAPID_REFRESH_MS);
 
     return () => {
-      console.log('🛑 Interval cleanup at', new Date().toLocaleTimeString());
       clearInterval(momentumInterval);
       clearInterval(rapidInterval);
     };
