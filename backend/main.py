@@ -115,9 +115,9 @@ STABILITY_WINDOW_SECONDS = 60    # Look at 60 seconds of pre-spike data
 MAX_PRE_SPIKE_RANGE_PCT = 5.0    # Max 5% range before the spike
 VOLUME_HISTORY_SECONDS = 180     # Keep 3 minutes of volume history
 
-# Candle body filter (disabled - using stability filter instead)
-CANDLE_WINDOW_SECONDS = 30       # Window for synthesized candle (open→close)
-MIN_CANDLE_BODY_PCT = 0.0        # Disabled - set to 0 to skip candle body check
+# Price activity filter - ensures real trading activity (not just single ticks)
+ACTIVITY_WINDOW_SECONDS = 10     # Window to check for price fluctuation
+MIN_PRICE_RANGE_PCT = 1.0        # Minimum price range as % within the window (e.g., 1.0 = 1%)
 
 # Proven movers configuration
 PROVEN_MOVER_RVOL_THRESHOLD = 3.0  # Relaxed threshold for repeat runners (vs 5.0 normal)
@@ -541,56 +541,52 @@ def check_pre_spike_stability(symbol: str) -> tuple[bool, float]:
         return is_stable, round(range_pct, 2)
 
 
-def get_candle_body(symbol: str, current_price: float, window_seconds: int = CANDLE_WINDOW_SECONDS) -> tuple[float, float]:
+def has_price_activity(symbol: str) -> tuple[bool, float]:
     """
-    Calculate a synthesized candle body from price snapshots.
+    Check if the stock has real price activity (fluctuation) in the recent window.
 
-    Uses the oldest price in the window as "open" and current price as "close".
-    Returns (body_pct, open_price) where body_pct = (close - open) / open * 100.
-
-    A positive body_pct means bullish (price went up from open to close).
-    A negative body_pct means bearish (price went down).
+    This filters out stocks with no real trading - where the price is just sitting
+    at a single level with no movement. On a chart, these would appear as flat lines
+    or single ticks rather than actual candles with bodies/wicks.
 
     Args:
-        symbol: Stock symbol
-        current_price: Current price (candle close)
-        window_seconds: How far back to look for candle open (default 30s)
+        symbol: Stock symbol to check
 
     Returns:
-        Tuple of (body_pct, open_price). Returns (0.0, 0.0) if insufficient data.
+        Tuple of (has_activity, range_pct) where:
+        - has_activity: True if price range >= MIN_PRICE_RANGE_PCT
+        - range_pct: The actual price range as a percentage within the window
     """
-    if not current_price or current_price <= 0:
-        return 0.0, 0.0
-
     now = datetime.now()
-    window_start = now - timedelta(seconds=window_seconds)
+    window_start = now - timedelta(seconds=ACTIVITY_WINDOW_SECONDS)
 
     with price_history_2min_lock:
         history = price_history_2min.get(symbol, [])
 
         if not history:
-            return 0.0, 0.0
+            return False, 0.0  # No history, reject
 
-        # Find prices within the window
-        prices_in_window = [
-            (ts, price) for ts, price in history
+        # Get prices within the activity window
+        recent_prices = [
+            price for ts, price in history
             if ts >= window_start and price > 0
         ]
 
-        if len(prices_in_window) < 2:
-            return 0.0, 0.0
+        if len(recent_prices) < 2:
+            return False, 0.0  # Need at least 2 price points to measure fluctuation
 
-        # Sort by timestamp and get the oldest price as "open"
-        prices_in_window.sort(key=lambda x: x[0])
-        open_price = prices_in_window[0][1]
+        min_price = min(recent_prices)
+        max_price = max(recent_prices)
 
-        if open_price <= 0:
-            return 0.0, 0.0
+        if min_price <= 0:
+            return False, 0.0
 
-        # Calculate body percentage (close - open) / open
-        body_pct = ((current_price - open_price) / open_price) * 100
+        # Calculate range as percentage of min price
+        range_pct = ((max_price - min_price) / min_price) * 100
 
-        return body_pct, open_price
+        has_activity = range_pct >= MIN_PRICE_RANGE_PCT
+
+        return has_activity, round(range_pct, 2)
 
 
 # ============================================
@@ -879,8 +875,8 @@ async def run_rapid_mover_scan(
     x_tradier_key: str = Header(..., description="User's Tradier API key"),
     min_2min_change: float = Query(10.0, description="Min 2-min % change"),
     min_volume_delta: int = Query(MIN_VOLUME_DELTA, description="Min shares traded during move"),
-    min_candle_body: float = Query(MIN_CANDLE_BODY_PCT, description="Min candle body % over 30s window (disabled)"),
-    require_stability: bool = Query(True, description="Require stable baseline before spike")
+    require_stability: bool = Query(False, description="Require stable baseline before spike"),
+    require_activity: bool = Query(True, description="Require price fluctuation (filters flat/single-tick stocks)")
 ):
     """
     Run RAPID MOVER scan - Stocks moving 10%+ in 2 minutes.
@@ -892,7 +888,7 @@ async def run_rapid_mover_scan(
     Quality filters (for NEW entries only):
     - min_volume_delta: Minimum shares traded during the 2-min move (default 5000)
     - require_stability: Require stable baseline (max 5% range) before spike (default True)
-    - min_candle_body: Candle body filter (disabled by default)
+    - require_activity: Require price fluctuation in 10-sec window (filters noise/flat stocks)
 
     NOTE: No price or float filter - catches moves on ANY stock.
     Uses expanded universe (all stocks in database).
@@ -978,13 +974,14 @@ async def run_rapid_mover_scan(
                             filtered_count += 1
                             continue
 
-                    # Candle body filter (disabled by default)
-                    if min_candle_body > 0:
-                        candle_body_pct, candle_open = get_candle_body(symbol, price)
-                        if candle_body_pct < min_candle_body:
+                    # Activity filter: ensure real price movement (not just single ticks)
+                    # Filters out flat/stale stocks with no actual trading activity
+                    if require_activity:
+                        active, range_cents = has_price_activity(symbol)
+                        if not active:
                             filtered_count += 1
                             continue
-            
+
             # Calculate highlight criteria (float + price only, no rvol for rapid scanner)
             float_shares = stock_info.get('float_shares')
             meets_highlight = (
@@ -1143,8 +1140,9 @@ async def get_tracking_stats():
             "require_stability": True,
             "max_pre_spike_range_pct": MAX_PRE_SPIKE_RANGE_PCT,
             "stability_window_seconds": STABILITY_WINDOW_SECONDS,
-            "min_candle_body_pct": MIN_CANDLE_BODY_PCT,
-            "candle_window_seconds": CANDLE_WINDOW_SECONDS
+            "require_activity": True,
+            "activity_window_seconds": ACTIVITY_WINDOW_SECONDS,
+            "min_price_range_pct": MIN_PRICE_RANGE_PCT
         }
     }
 

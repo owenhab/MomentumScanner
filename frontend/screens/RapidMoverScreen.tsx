@@ -5,6 +5,7 @@ import {
   FlatList,
   StyleSheet,
   TouchableOpacity,
+  TextInput,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -25,6 +26,9 @@ export default function RapidMoverScreen() {
   // Highlight filter (default OFF = show all movers)
   const [highlightOnly, setHighlightOnly] = useState(false);
 
+  // Symbol search filter
+  const [symbolSearch, setSymbolSearch] = useState('');
+
   // News modal state
   const [newsModalVisible, setNewsModalVisible] = useState(false);
   const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
@@ -39,10 +43,14 @@ export default function RapidMoverScreen() {
     setSelectedStock(null);
   };
 
-  // Filter rapid results based on highlight toggle
-  const displayRapidResults = highlightOnly
-    ? rapidResults.filter(r => r.meets_highlight_criteria)
-    : rapidResults;
+  // Filter rapid results based on highlight toggle and symbol search
+  const displayRapidResults = rapidResults.filter(r => {
+    // Apply highlight filter
+    if (highlightOnly && !r.meets_highlight_criteria) return false;
+    // Apply symbol search filter (case-insensitive)
+    if (symbolSearch.trim() && !r.symbol.toLowerCase().includes(symbolSearch.trim().toLowerCase())) return false;
+    return true;
+  });
 
   // Count highlighted stocks for display
   const highlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
@@ -167,31 +175,6 @@ export default function RapidMoverScreen() {
 
   const ListHeader = () => (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleWithCount}>
-          <Text style={styles.title}>⚡ Rapid Movers</Text>
-          <Text style={styles.countBadge}>
-            {highlightOnly ? highlightedCount : rapidResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
-          </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <View style={styles.refreshInfo}>
-            {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
-            {rapidLastUpdate && (
-              <Text style={styles.lastUpdate}>
-                {rapidLastUpdate.toLocaleTimeString()}
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
       {/* Toggle row */}
       <View style={styles.toggleRow}>
         <TouchableOpacity
@@ -254,6 +237,55 @@ export default function RapidMoverScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Fixed header with title and search - outside FlatList to prevent keyboard dismissal */}
+      <View style={styles.fixedHeader}>
+        <View style={styles.titleRow}>
+          <View style={styles.titleWithCount}>
+            <Text style={styles.title}>⚡ Rapid Movers</Text>
+            <Text style={styles.countBadge}>
+              {highlightOnly ? highlightedCount : rapidResults.length}
+              {!highlightOnly && highlightedCount > 0 && (
+                <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
+              )}
+            </Text>
+          </View>
+          <View style={styles.headerRight}>
+            <View style={styles.refreshInfo}>
+              {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
+              {rapidLastUpdate && (
+                <Text style={styles.lastUpdate}>
+                  {rapidLastUpdate.toLocaleTimeString()}
+                </Text>
+              )}
+            </View>
+            <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
+              <Text style={styles.settingsButton}>⚙️</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Symbol search input */}
+        <View style={styles.searchContainer}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search symbol..."
+            placeholderTextColor="#666"
+            value={symbolSearch}
+            onChangeText={setSymbolSearch}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          {symbolSearch.length > 0 && (
+            <TouchableOpacity
+              style={styles.clearButton}
+              onPress={() => setSymbolSearch('')}
+            >
+              <Text style={styles.clearButtonText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
       <FlatList
         data={displayRapidResults}
         renderItem={renderStockItem}
@@ -262,6 +294,7 @@ export default function RapidMoverScreen() {
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayRapidResults.length > 0}
+        keyboardShouldPersistTaps="handled"
       />
 
       {/* News Modal */}
@@ -280,8 +313,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0f0f1a',
   },
+  fixedHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
+    backgroundColor: '#0f0f1a',
+  },
   listContent: {
-    padding: 16,
+    paddingHorizontal: 16,
     paddingBottom: 100,
   },
   header: {
@@ -555,5 +594,29 @@ const styles = StyleSheet.create({
   },
   highlightToggleTextActive: {
     color: '#4ade80',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1a1a2e',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+    marginBottom: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  clearButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  clearButtonText: {
+    color: '#666',
+    fontSize: 14,
   },
 });

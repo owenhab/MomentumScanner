@@ -304,8 +304,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
 
   // Auto-refresh intervals
   useEffect(() => {
-    console.log('🔄 Interval useEffect triggered at', new Date().toLocaleTimeString());
-    
     if (!hasApiKey) return;
 
     // Initial fetch
@@ -317,7 +315,6 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     const rapidInterval = setInterval(refreshRapid, RAPID_REFRESH_MS);
 
     return () => {
-      console.log('🛑 Interval cleanup at', new Date().toLocaleTimeString());
       clearInterval(momentumInterval);
       clearInterval(rapidInterval);
     };

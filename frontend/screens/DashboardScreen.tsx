@@ -196,45 +196,21 @@ export default function DashboardScreen() {
     </View>
   );
 
-  const MomentumPanel = () => (
-    <View style={[styles.panel, { width: getPanelWidth() }]}>
-      <FlatList
-        data={displayMomentumResults}
-        renderItem={renderMomentumItem}
-        keyExtractor={(item) => `mom-${item.symbol}`}
-        style={styles.panelList}
-        ListHeaderComponent={MomentumHeader}
-        stickyHeaderIndices={[0]}
-        ListEmptyComponent={
-          <View style={styles.emptyPanel}>
-            <Text style={styles.emptyText}>
-              {highlightOnly ? 'No setups' : 'No gappers'}
-            </Text>
-          </View>
-        }
-        showsVerticalScrollIndicator={false}
-      />
+  const panelWidth = getPanelWidth();
+
+  const MomentumEmptyComponent = (
+    <View style={styles.emptyPanel}>
+      <Text style={styles.emptyText}>
+        {highlightOnly ? 'No setups' : 'No gappers'}
+      </Text>
     </View>
   );
 
-  const RapidPanel = () => (
-    <View style={[styles.panel, { width: getPanelWidth() }]}>
-      <FlatList
-        data={displayRapidResults}
-        renderItem={renderRapidItem}
-        keyExtractor={(item) => item.hit_id}
-        style={styles.panelList}
-        ListHeaderComponent={RapidHeader}
-        stickyHeaderIndices={[0]}
-        ListEmptyComponent={
-          <View style={styles.emptyPanel}>
-            <Text style={styles.emptyText}>
-              {highlightOnly ? 'No setups' : 'No movers'}
-            </Text>
-          </View>
-        }
-        showsVerticalScrollIndicator={false}
-      />
+  const RapidEmptyComponent = (
+    <View style={styles.emptyPanel}>
+      <Text style={styles.emptyText}>
+        {highlightOnly ? 'No setups' : 'No movers'}
+      </Text>
     </View>
   );
 
@@ -294,8 +270,34 @@ export default function DashboardScreen() {
 
       {/* Split Screen Panels */}
       <View style={styles.panelsContainer}>
-        {showMomentum && <MomentumPanel />}
-        {showRapid && <RapidPanel />}
+        {showMomentum && (
+          <View style={[styles.panel, { width: panelWidth }]}>
+            <FlatList
+              data={displayMomentumResults}
+              renderItem={renderMomentumItem}
+              keyExtractor={(item) => `mom-${item.symbol}`}
+              style={styles.panelList}
+              ListHeaderComponent={MomentumHeader}
+              stickyHeaderIndices={[0]}
+              ListEmptyComponent={MomentumEmptyComponent}
+              showsVerticalScrollIndicator={false}
+            />
+          </View>
+        )}
+        {showRapid && (
+          <View style={[styles.panel, { width: panelWidth }]}>
+            <FlatList
+              data={displayRapidResults}
+              renderItem={renderRapidItem}
+              keyExtractor={(item) => item.hit_id}
+              style={styles.panelList}
+              ListHeaderComponent={RapidHeader}
+              stickyHeaderIndices={[0]}
+              ListEmptyComponent={RapidEmptyComponent}
+              showsVerticalScrollIndicator={false}
+            />
+          </View>
+        )}
         {!showMomentum && !showRapid && (
           <View style={styles.noPanels}>
             <Text style={styles.noPanelsEmoji}>👆</Text>
