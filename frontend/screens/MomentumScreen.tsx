@@ -80,13 +80,13 @@ export default function MomentumScreen() {
   const getMarketModeDisplay = () => {
     switch (marketMode) {
       case 'premarket':
-        return '📊 PRE-MARKET';
+        return '🌅 PRE-MARKET';
       case 'afterhours':
         return '🌙 AFTER-HOURS';
       case 'market':
-        return '📈 MARKET HOURS';
+        return '☀️ MARKET HOURS';
       default:
-        return '⏸️ CLOSED';
+        return '🌠 CLOSED';
     }
   };
 
@@ -169,50 +169,23 @@ export default function MomentumScreen() {
 
   const ListHeader = () => (
     <View style={styles.header}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleWithCount}>
-          <Text style={styles.title}>🚀 Momentum</Text>
-          <Text style={styles.countBadge}>
-            {highlightOnly ? highlightedCount : momentumResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
+      <View style={styles.criteriaBar}>
+        <View style={styles.criteriaRow}>
+          <Text style={styles.criteriaText}>
+            {highlightOnly
+              ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
+              : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
+            }
           </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <View style={styles.refreshInfo}>
-            {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
-            {momentumLastUpdate && (
-              <Text style={styles.lastUpdate}>
-                {momentumLastUpdate.toLocaleTimeString()}
-              </Text>
-            )}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
+          <TouchableOpacity
+            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
+            onPress={() => setHighlightOnly(!highlightOnly)}
+          >
+            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
+              {highlightOnly ? 'Setups' : 'All'}
+            </Text>
           </TouchableOpacity>
         </View>
-      </View>
-
-      {/* Toggle row */}
-      <View style={styles.toggleRow}>
-        <TouchableOpacity
-          style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-          onPress={() => setHighlightOnly(!highlightOnly)}
-        >
-          <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-            {highlightOnly ? '✓ Setups Only' : 'All Gappers'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.criteriaBar}>
-        <Text style={styles.criteriaText}>
-          {highlightOnly
-            ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
-            : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
-          }
-        </Text>
         {marketMode === 'afterhours' && (
           <Text style={styles.criteriaSubtext}>Gap = change from today's 4PM close</Text>
         )}
@@ -292,48 +265,21 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 16,
   },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  refreshInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  refreshingDot: {
-    color: '#4ade80',
-    fontSize: 10,
-  },
-  lastUpdate: {
-    fontSize: 12,
-    color: '#666',
-  },
-  settingsButton: {
-    fontSize: 20,
-  },
   criteriaBar: {
     backgroundColor: '#1a1a2e',
     borderRadius: 8,
     padding: 10,
     marginBottom: 8,
   },
+  criteriaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   criteriaText: {
     color: '#888',
     fontSize: 12,
-    textAlign: 'center',
+    flex: 1,
   },
   criteriaSubtext: {
     color: '#f59e0b',
@@ -508,32 +454,14 @@ const styles = StyleSheet.create({
     color: '#000',
     fontWeight: 'bold',
   },
-  // Highlight toggle and setup styles
-  titleWithCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  countBadge: {
-    fontSize: 16,
-    color: '#4ade80',
-    fontWeight: 'bold',
-  },
-  highlightedSubcount: {
-    color: '#4ade80',
-    fontSize: 14,
-    fontWeight: 'normal',
-  },
-  toggleRow: {
-    marginBottom: 8,
-  },
   highlightToggle: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    padding: 10,
-    alignItems: 'center',
+    backgroundColor: '#2a2a4a',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 8,
     borderWidth: 1,
-    borderColor: '#2a2a4a',
+    borderColor: '#3a3a5a',
   },
   highlightToggleActive: {
     backgroundColor: '#2a3a2a',
@@ -541,7 +469,7 @@ const styles = StyleSheet.create({
   },
   highlightToggleText: {
     color: '#666',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   highlightToggleTextActive: {

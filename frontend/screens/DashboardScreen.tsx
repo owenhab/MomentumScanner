@@ -73,13 +73,13 @@ export default function DashboardScreen() {
   const getMarketModeDisplay = () => {
     switch (marketMode) {
       case 'premarket':
-        return '📊 PRE-MARKET';
+        return '🌅 PRE-MARKET';
       case 'afterhours':
         return '🌙 AFTER-HOURS';
       case 'market':
-        return '📈 MARKET HOURS';
+        return '☀️ MARKET HOURS';
       default:
-        return '⏸️ CLOSED';
+        return '🌠 CLOSED';
     }
   };
 
@@ -218,16 +218,6 @@ export default function DashboardScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <View style={styles.titleWithIndicator}>
-            <Text style={styles.title}>📊 Dashboard</Text>
-            {isRefreshing && <Text style={styles.headerRefreshingDot}>●</Text>}
-          </View>
-          <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsButton}>⚙️</Text>
-          </TouchableOpacity>
-        </View>
-        
         <View style={styles.marketBadge}>
           <Text style={styles.marketText}>
             {getMarketModeDisplay()}
@@ -324,30 +314,6 @@ const styles = StyleSheet.create({
   header: {
     padding: 12,
     paddingBottom: 8,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  titleWithIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  headerRefreshingDot: {
-    color: '#4ade80',
-    fontSize: 12,
-  },
-  settingsButton: {
-    fontSize: 20,
-    padding: 4,
   },
   marketBadge: {
     backgroundColor: '#1a1a2e',
