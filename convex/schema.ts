@@ -93,16 +93,20 @@ export default defineSchema({
     .index("by_tracker_recordedAt", ["tracker", "recordedAt"]),
 
   // ============================================
-  // PRICE SNAPSHOTS
-  // Compact per-scan snapshots: one row = all symbols' prices/volumes
-  // Much faster than per-symbol rows for large universes
+  // PRICE SNAPSHOTS (split: meta + data)
+  // Meta table is lightweight for cleanup queries.
+  // Data table holds the large JSON blob separately.
   // ============================================
-  priceSnapshots: defineTable({
+  priceSnapshotMeta: defineTable({
     tracker: v.union(v.literal("5min"), v.literal("2min")),
     recordedAt: v.number(),
-    data: v.string(), // JSON string: {symbol: {p: price, v?: volume}}
+    dataRef: v.id("priceSnapshotData"),
   })
     .index("by_tracker_recordedAt", ["tracker", "recordedAt"]),
+
+  priceSnapshotData: defineTable({
+    data: v.string(), // JSON string: {symbol: {p: price, v?: volume}}
+  }),
 
   // ============================================
   // MOMENTUM TRACKING STATE

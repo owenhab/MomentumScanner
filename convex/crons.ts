@@ -64,10 +64,10 @@ crons.interval(
   internal.cleanup.priceHistory
 );
 
-// Cleanup price snapshots: every 1 minute (snapshots accumulate fast at 5s intervals)
+// Cleanup price snapshots: every 30s (meta table is lightweight, 50 per run)
 crons.interval(
   "cleanup price snapshots",
-  { minutes: 1 },
+  { seconds: 30 },
   internal.cleanup.priceSnapshots
 );
 

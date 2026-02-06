@@ -64,11 +64,8 @@ export const runMomentumScan = internalAction({
     });
 
     try {
-      const t0 = Date.now();
-
       // Get stock universe (returned as array to avoid Convex 1024 field limit)
       const universeArray = await ctx.runQuery(internal.databaseQueries.getStockUniverse);
-      console.log(`[momentum] getStockUniverse: ${Date.now() - t0}ms (${universeArray.length} stocks)`);
 
       if (universeArray.length === 0) {
         await ctx.runMutation(internal.scanningQueries.completeScanState, {
@@ -87,9 +84,7 @@ export const runMomentumScan = internalAction({
       const symbols = Object.keys(universe);
 
       // Fetch all quotes
-      const t1 = Date.now();
       const allQuotes = await fetchAllQuotes(symbols, apiKey, marketMode);
-      console.log(`[momentum] fetchAllQuotes: ${Date.now() - t1}ms`);
 
       // Get proven movers (returns array, convert to Set for fast lookups)
       const provenMoversArr = await ctx.runQuery(
@@ -371,8 +366,6 @@ export const runMomentumScan = internalAction({
         );
       }
 
-      console.log(`[momentum] total scan: ${Date.now() - t0}ms (${results.length} results)`);
-
       await ctx.runMutation(internal.scanningQueries.completeScanState, {
         scanId,
         status: "completed",
@@ -438,10 +431,10 @@ export const runRapidScan = internalAction({
 
       const t1 = Date.now();
       const allQuotes = await fetchAllQuotes(symbols, apiKey, marketMode);
-      const t2 = Date.now();
-      console.log(`[rapid] fetchAllQuotes: ${t2 - t1}ms`);
+      console.log(`[rapid] fetchAllQuotes: ${Date.now() - t1}ms`);
 
       // Get existing tracking (array -> map)
+      const t2 = Date.now();
       const rapidTrackingArr = await ctx.runQuery(
         internal.scanningQueries.getRapidTracking
       );
@@ -449,10 +442,10 @@ export const runRapidScan = internalAction({
       for (const t of rapidTrackingArr) {
         rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter };
       }
-      const t3 = Date.now();
-      console.log(`[rapid] getRapidTracking: ${t3 - t2}ms`);
+      console.log(`[rapid] getRapidTracking: ${Date.now() - t2}ms`);
 
       // Get price history for 2-min via compact snapshots
+      const t3 = Date.now();
       const snapshots = await ctx.runQuery(
         internal.scanningQueries.getPriceSnapshots,
         { tracker: "2min" }
@@ -465,10 +458,10 @@ export const runRapidScan = internalAction({
           priceHistoryMap[sym].push({ price: val.p, volume: val.v, recordedAt: snap.recordedAt });
         }
       }
-      const t4 = Date.now();
-      console.log(`[rapid] getPriceSnapshots: ${t4 - t3}ms (${snapshots.length} snapshots)`);
+      console.log(`[rapid] getPriceSnapshots: ${Date.now() - t3}ms (${snapshots.length} snapshots)`);
 
       // Get news cache status (array -> map)
+      const t4 = Date.now();
       const newsArr = await ctx.runQuery(internal.scanningQueries.getNewsCacheStatus);
       const newsStatus: Record<string, boolean> = {};
       for (const n of newsArr) {

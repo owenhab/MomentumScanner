@@ -22,10 +22,6 @@ export const provenMovers = internalMutation({
     for (const mover of stale) {
       await ctx.db.delete(mover._id);
     }
-
-    if (stale.length > 0) {
-      console.log(`Cleaned up ${stale.length} stale proven movers`);
-    }
   },
 });
 
@@ -67,10 +63,6 @@ export const priceHistory = internalMutation({
     for (const entry of stale) {
       await ctx.db.delete(entry._id);
     }
-
-    if (stale.length > 0) {
-      console.log(`Cleaned up ${stale.length} old price history entries`);
-    }
   },
 });
 
@@ -88,19 +80,17 @@ export const priceSnapshots = internalMutation({
     } as const;
 
     for (const tracker of ["5min", "2min"] as const) {
+      // Query lightweight meta table — no large blobs read here
       const stale = await ctx.db
-        .query("priceSnapshots")
+        .query("priceSnapshotMeta")
         .withIndex("by_tracker_recordedAt", (q) =>
           q.eq("tracker", tracker).lt("recordedAt", cutoffs[tracker])
         )
-        .take(25);
+        .take(50);
 
-      for (const entry of stale) {
-        await ctx.db.delete(entry._id);
-      }
-
-      if (stale.length > 0) {
-        console.log(`Cleaned up ${stale.length} old ${tracker} price snapshots`);
+      for (const meta of stale) {
+        await ctx.db.delete(meta.dataRef); // delete large data blob
+        await ctx.db.delete(meta._id);     // delete meta row
       }
     }
   },
@@ -130,7 +120,6 @@ export const scanStates = internalMutation({
           completedAt: Date.now(),
           error: "Timed out (stuck running > 2min)",
         });
-        console.log(`Marked stuck ${scanType} scan as failed`);
       }
 
       const states = await ctx.db
@@ -172,9 +161,6 @@ export const clearStuckScans = internalMutation({
         });
       }
 
-      if (running.length > 0) {
-        console.log(`Cleared ${running.length} stuck ${scanType} scans`);
-      }
     }
   },
 });

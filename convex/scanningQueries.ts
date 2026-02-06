@@ -246,10 +246,15 @@ export const recordPriceSnapshot = internalMutation({
     data: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.insert("priceSnapshots", {
+    // Insert the large JSON blob into the data table
+    const dataRef = await ctx.db.insert("priceSnapshotData", {
+      data: args.data,
+    });
+    // Insert lightweight meta row (used by cleanup + queries)
+    await ctx.db.insert("priceSnapshotMeta", {
       tracker: args.tracker,
       recordedAt: args.recordedAt,
-      data: args.data,
+      dataRef,
     });
   },
 });
@@ -273,8 +278,9 @@ export const getPriceSnapshots = internalQuery({
         ? Date.now() - 6 * 60 * 1000
         : Date.now() - 3 * 60 * 1000;
 
-    const snapshots = await ctx.db
-      .query("priceSnapshots")
+    // Query lightweight meta table first (no large data blobs loaded)
+    const metas = await ctx.db
+      .query("priceSnapshotMeta")
       .withIndex("by_tracker_recordedAt", (q) =>
         q.eq("tracker", args.tracker).gte("recordedAt", cutoff)
       )
@@ -283,30 +289,38 @@ export const getPriceSnapshots = internalQuery({
     // Sample: keep every ~15s worth of snapshots to reduce data volume
     // Always keep the oldest and newest for accurate range calculations
     const SAMPLE_INTERVAL_MS = 15_000;
-    if (snapshots.length <= 3) {
-      return snapshots.map((s) => ({
-        recordedAt: s.recordedAt,
-        data: s.data,
-      }));
+    let sampled: typeof metas;
+
+    if (metas.length <= 3) {
+      sampled = metas;
+    } else {
+      sampled = [metas[0]]; // always keep oldest
+      let lastKeptTime = metas[0].recordedAt;
+
+      for (let i = 1; i < metas.length - 1; i++) {
+        if (metas[i].recordedAt - lastKeptTime >= SAMPLE_INTERVAL_MS) {
+          sampled.push(metas[i]);
+          lastKeptTime = metas[i].recordedAt;
+        }
+      }
+
+      // Always keep newest
+      sampled.push(metas[metas.length - 1]);
     }
 
-    const sampled: typeof snapshots = [snapshots[0]]; // always keep oldest
-    let lastKeptTime = snapshots[0].recordedAt;
-
-    for (let i = 1; i < snapshots.length - 1; i++) {
-      if (snapshots[i].recordedAt - lastKeptTime >= SAMPLE_INTERVAL_MS) {
-        sampled.push(snapshots[i]);
-        lastKeptTime = snapshots[i].recordedAt;
+    // Only fetch the large data blobs for the sampled subset
+    const results = [];
+    for (const meta of sampled) {
+      const dataDoc = await ctx.db.get(meta.dataRef);
+      if (dataDoc) {
+        results.push({
+          recordedAt: meta.recordedAt,
+          data: dataDoc.data,
+        });
       }
     }
 
-    // Always keep newest
-    sampled.push(snapshots[snapshots.length - 1]);
-
-    return sampled.map((s) => ({
-      recordedAt: s.recordedAt,
-      data: s.data,
-    }));
+    return results;
   },
 });
 
