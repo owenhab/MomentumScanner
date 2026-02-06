@@ -2,10 +2,11 @@
  * NewsModal Component
  *
  * Displays aggregated news for a stock symbol in a centered popup modal.
- * Fetches from multiple sources: Yahoo Finance, Google News, TickerTick, and Finnhub (if configured).
+ * Fetches from Convex backend which aggregates from multiple sources:
+ * Yahoo Finance, Google News, TickerTick.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -17,7 +18,8 @@ import {
   Linking,
   Dimensions,
 } from 'react-native';
-import { API_URL } from '../context/ScannerContext';
+import { useAction } from 'convex/react';
+import { api } from '../../convex/_generated/api';
 
 type NewsArticle = {
   headline: string;
@@ -40,29 +42,20 @@ export default function NewsModal({ visible, symbol, companyName, onClose }: New
   const [error, setError] = useState<string | null>(null);
   const [sourceCount, setSourceCount] = useState(0);
 
-  useEffect(() => {
-    if (visible && symbol) {
-      fetchNews();
-    }
-  }, [visible, symbol]);
+  const getNewsAction = useAction(api.news.getForSymbol);
 
-  const fetchNews = async () => {
+  const fetchNews = useCallback(async () => {
     setLoading(true);
     setError(null);
     setArticles([]);
 
     try {
-      // No API key needed - uses free news sources
-      // Use 24h lookback to match has_fresh_news check
-      const response = await fetch(
-        `${API_URL}/news/${symbol}?max_articles=15&lookback_hours=24`
-      );
+      const data = await getNewsAction({
+        symbol,
+        maxArticles: 15,
+        lookbackHours: 24,
+      });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
       setArticles(data.articles || []);
       setSourceCount(data.source_count || 0);
     } catch (err) {
@@ -70,7 +63,13 @@ export default function NewsModal({ visible, symbol, companyName, onClose }: New
     } finally {
       setLoading(false);
     }
-  };
+  }, [symbol, getNewsAction]);
+
+  useEffect(() => {
+    if (visible && symbol) {
+      fetchNews();
+    }
+  }, [visible, symbol]);
 
   const openUrl = (url: string) => {
     if (url) {

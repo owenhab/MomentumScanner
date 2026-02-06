@@ -1,0 +1,83 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as cleanup from "../cleanup.js";
+import type * as crons from "../crons.js";
+import type * as database from "../database.js";
+import type * as databaseQueries from "../databaseQueries.js";
+import type * as health from "../health.js";
+import type * as lib_config from "../lib/config.js";
+import type * as lib_market from "../lib/market.js";
+import type * as lib_tradierApi from "../lib/tradierApi.js";
+import type * as market from "../market.js";
+import type * as momentum from "../momentum.js";
+import type * as news from "../news.js";
+import type * as newsQueries from "../newsQueries.js";
+import type * as notifications from "../notifications.js";
+import type * as notificationsQueries from "../notificationsQueries.js";
+import type * as rapid from "../rapid.js";
+import type * as scanning from "../scanning.js";
+import type * as scanningQueries from "../scanningQueries.js";
+import type * as tradier from "../tradier.js";
+
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  cleanup: typeof cleanup;
+  crons: typeof crons;
+  database: typeof database;
+  databaseQueries: typeof databaseQueries;
+  health: typeof health;
+  "lib/config": typeof lib_config;
+  "lib/market": typeof lib_market;
+  "lib/tradierApi": typeof lib_tradierApi;
+  market: typeof market;
+  momentum: typeof momentum;
+  news: typeof news;
+  newsQueries: typeof newsQueries;
+  notifications: typeof notifications;
+  notificationsQueries: typeof notificationsQueries;
+  rapid: typeof rapid;
+  scanning: typeof scanning;
+  scanningQueries: typeof scanningQueries;
+  tradier: typeof tradier;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {};

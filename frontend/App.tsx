@@ -1,8 +1,8 @@
 /**
  * App.tsx
- * 
+ *
  * Main app entry point with navigation, scanner provider,
- * and notification integration.
+ * Convex connection, and notification integration.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -12,6 +12,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 import { Text, View } from 'react-native';
+import { ConvexProvider, ConvexReactClient } from 'convex/react';
 
 import { ScannerProvider, useScanner } from './context/ScannerContext';
 import { useNotifications } from './hooks/useNotifications';
@@ -20,6 +21,11 @@ import DashboardScreen from './screens/DashboardScreen';
 import MomentumScreen from './screens/MomentumScreen';
 import RapidMoverScreen from './screens/RapidMoverScreen';
 import SettingsScreen from './screens/SettingsScreen';
+
+// Convex client - connects to deployed backend
+const convex = new ConvexReactClient(
+  process.env.EXPO_PUBLIC_CONVEX_URL ?? "https://sensible-okapi-998.convex.cloud"
+);
 
 // Dark theme for the app
 const DarkTheme = {
@@ -98,8 +104,8 @@ function MainTabs() {
         },
       }}
     >
-      <Tab.Screen 
-        name="Dashboard" 
+      <Tab.Screen
+        name="Dashboard"
         component={DashboardScreen}
         options={{
           title: 'Dashboard',
@@ -109,8 +115,8 @@ function MainTabs() {
           ),
         }}
       />
-      <Tab.Screen 
-        name="Momentum" 
+      <Tab.Screen
+        name="Momentum"
         component={MomentumScreen}
         options={{
           title: 'Momentum',
@@ -120,8 +126,8 @@ function MainTabs() {
           ),
         }}
       />
-      <Tab.Screen 
-        name="Rapid" 
+      <Tab.Screen
+        name="Rapid"
         component={RapidMoverScreen}
         options={{
           title: 'Rapid',
@@ -138,9 +144,9 @@ function MainTabs() {
 // Settings button for header
 function SettingsButton() {
   const navigation = require('@react-navigation/native').useNavigation();
-  
+
   return (
-    <Text 
+    <Text
       style={{ fontSize: 20, marginRight: 16 }}
       onPress={() => navigation.navigate('Settings')}
     >
@@ -177,43 +183,45 @@ export default function App() {
   }
 
   return (
-    <ScannerProvider>
-      <NavigationContainer theme={DarkTheme}>
-        <StatusBar style="light" />
-        <Stack.Navigator
-          initialRouteName={hasApiKey ? 'MainTabs' : 'Setup'}
-          screenOptions={{
-            headerStyle: {
-              backgroundColor: '#1a1a2e',
-            },
-            headerTintColor: '#fff',
-            headerTitleStyle: {
-              fontWeight: 'bold',
-            },
-          }}
-        >
-          <Stack.Screen 
-            name="Setup" 
-            component={SetupScreen}
-            options={{ 
-              title: 'Connect Your Account',
-              headerShown: false 
+    <ConvexProvider client={convex}>
+      <ScannerProvider>
+        <NavigationContainer theme={DarkTheme}>
+          <StatusBar style="light" />
+          <Stack.Navigator
+            initialRouteName={hasApiKey ? 'MainTabs' : 'Setup'}
+            screenOptions={{
+              headerStyle: {
+                backgroundColor: '#1a1a2e',
+              },
+              headerTintColor: '#fff',
+              headerTitleStyle: {
+                fontWeight: 'bold',
+              },
             }}
-          />
-          <Stack.Screen 
-            name="MainTabs" 
-            component={MainTabs}
-            options={{ 
-              headerShown: false,
-            }}
-          />
-          <Stack.Screen 
-            name="Settings" 
-            component={SettingsScreen}
-            options={{ title: 'Settings' }}
-          />
-        </Stack.Navigator>
-      </NavigationContainer>
-    </ScannerProvider>
+          >
+            <Stack.Screen
+              name="Setup"
+              component={SetupScreen}
+              options={{
+                title: 'Connect Your Account',
+                headerShown: false
+              }}
+            />
+            <Stack.Screen
+              name="MainTabs"
+              component={MainTabs}
+              options={{
+                headerShown: false,
+              }}
+            />
+            <Stack.Screen
+              name="Settings"
+              component={SettingsScreen}
+              options={{ title: 'Settings' }}
+            />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </ScannerProvider>
+    </ConvexProvider>
   );
 }

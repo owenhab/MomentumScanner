@@ -1,0 +1,187 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  // ============================================
+  // STOCK UNIVERSE (replaces SQLite stocks table)
+  // ============================================
+  stocks: defineTable({
+    symbol: v.string(),
+    name: v.string(),
+    floatShares: v.optional(v.number()),
+    sharesOutstanding: v.optional(v.number()),
+    marketCap: v.optional(v.number()),
+    avgVolume: v.optional(v.number()),
+    prevClose: v.optional(v.number()),
+    volumeUpdated: v.optional(v.number()),
+    lastUpdated: v.number(),
+  })
+    .index("by_symbol", ["symbol"]),
+
+  // ============================================
+  // PROVEN MOVERS (replaces SQLite proven_movers table)
+  // ============================================
+  provenMovers: defineTable({
+    symbol: v.string(),
+    firstTriggered: v.number(),
+    lastTriggered: v.number(),
+    triggerCount: v.number(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_lastTriggered", ["lastTriggered"]),
+
+  // ============================================
+  // MOMENTUM SCAN RESULTS
+  // Written by scanning cron, read by frontend via useQuery
+  // ============================================
+  momentumResults: defineTable({
+    symbol: v.string(),
+    name: v.string(),
+    price: v.number(),
+    change5min: v.number(),
+    gapPercent: v.number(),
+    volume: v.number(),
+    relativeVolume: v.number(),
+    floatShares: v.optional(v.number()),
+    prevClose: v.number(),
+    firstSeen: v.number(),
+    hotPrice: v.number(),
+    isProvenMover: v.boolean(),
+    meetsHighlightCriteria: v.boolean(),
+    hasFreshNews: v.boolean(),
+    scanTimestamp: v.number(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_scanTimestamp", ["scanTimestamp"]),
+
+  // ============================================
+  // RAPID MOVER RESULTS
+  // Each trigger logged as separate hit with frozen data
+  // ============================================
+  rapidResults: defineTable({
+    hitId: v.string(),
+    symbol: v.string(),
+    name: v.string(),
+    price: v.number(),
+    change2min: v.number(),
+    floatShares: v.optional(v.number()),
+    firstSeen: v.number(),
+    hotPrice: v.number(),
+    volumeDelta: v.optional(v.number()),
+    isHot: v.boolean(),
+    meetsHighlightCriteria: v.boolean(),
+    hasFreshNews: v.boolean(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_firstSeen", ["firstSeen"])
+    .index("by_hitId", ["hitId"]),
+
+  // ============================================
+  // PRICE HISTORY
+  // Rolling price/volume snapshots for change calculations
+  // ============================================
+  priceHistory: defineTable({
+    symbol: v.string(),
+    price: v.number(),
+    volume: v.optional(v.number()),
+    recordedAt: v.number(),
+    tracker: v.union(v.literal("5min"), v.literal("2min")),
+  })
+    .index("by_symbol_tracker", ["symbol", "tracker"])
+    .index("by_symbol_tracker_time", ["symbol", "tracker", "recordedAt"])
+    .index("by_recordedAt", ["recordedAt"])
+    .index("by_tracker_recordedAt", ["tracker", "recordedAt"]),
+
+  // ============================================
+  // PRICE SNAPSHOTS
+  // Compact per-scan snapshots: one row = all symbols' prices/volumes
+  // Much faster than per-symbol rows for large universes
+  // ============================================
+  priceSnapshots: defineTable({
+    tracker: v.union(v.literal("5min"), v.literal("2min")),
+    recordedAt: v.number(),
+    data: v.string(), // JSON string: {symbol: {p: price, v?: volume}}
+  })
+    .index("by_tracker_recordedAt", ["tracker", "recordedAt"]),
+
+  // ============================================
+  // MOMENTUM TRACKING STATE
+  // Per-symbol first_seen + hot_price for timer/hot detection
+  // ============================================
+  momentumTracking: defineTable({
+    symbol: v.string(),
+    firstSeen: v.number(),
+    hotPrice: v.number(),
+  }).index("by_symbol", ["symbol"]),
+
+  // ============================================
+  // RAPID MOVER TRACKING STATE
+  // Per-symbol last hot price + trigger time for re-trigger/cooldown
+  // ============================================
+  rapidTracking: defineTable({
+    symbol: v.string(),
+    lastHotPrice: v.number(),
+    lastTriggerTime: v.number(),
+    hitCounter: v.number(),
+  }).index("by_symbol", ["symbol"]),
+
+  // ============================================
+  // SCAN STATE
+  // Orchestration: prevents overlapping scans, tracks progress
+  // ============================================
+  scanState: defineTable({
+    scanType: v.union(v.literal("momentum"), v.literal("rapid")),
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed")
+    ),
+    startedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    totalBatches: v.number(),
+    completedBatches: v.number(),
+    totalSymbolsProcessed: v.number(),
+    marketMode: v.string(),
+    error: v.optional(v.string()),
+  })
+    .index("by_scanType", ["scanType"])
+    .index("by_scanType_status", ["scanType", "status"]),
+
+  // ============================================
+  // DEVICE REGISTRATIONS (for push notifications)
+  // ============================================
+  pushDevices: defineTable({
+    deviceId: v.string(),
+    expoPushToken: v.string(),
+    notificationSettings: v.object({
+      momentumNew: v.boolean(),
+      momentumHotAgain: v.boolean(),
+      rapidNew: v.boolean(),
+      rapidHotAgain: v.boolean(),
+    }),
+    lastRegistered: v.number(),
+  })
+    .index("by_deviceId", ["deviceId"])
+    .index("by_token", ["expoPushToken"]),
+
+  // ============================================
+  // NEWS CACHE
+  // Cached news articles per symbol (10-min TTL)
+  // ============================================
+  newsCache: defineTable({
+    symbol: v.string(),
+    articles: v.array(
+      v.object({
+        headline: v.string(),
+        source: v.string(),
+        time: v.string(),
+        url: v.string(),
+        summary: v.string(),
+      })
+    ),
+    hasNews: v.boolean(),
+    fetchedAt: v.number(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_fetchedAt", ["fetchedAt"]),
+});

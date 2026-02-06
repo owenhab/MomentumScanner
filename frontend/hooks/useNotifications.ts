@@ -1,11 +1,11 @@
 /**
  * useNotifications Hook
- * 
+ *
  * Handles both:
  * 1. Local notifications (when app is open) - triggered by ScannerContext
- * 2. Server-side push notifications (when app is closed) - sent by backend
- * 
- * Registers device with backend so notifications work even when app is closed.
+ * 2. Server-side push notifications (when app is closed) - sent by Convex backend
+ *
+ * Registers device with Convex so notifications work even when app is closed.
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -13,6 +13,8 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useMutation, useAction } from 'convex/react';
+import { api } from '../../convex/_generated/api';
 
 // Storage keys for notification preferences
 const STORAGE_KEYS = {
@@ -22,7 +24,6 @@ const STORAGE_KEYS = {
   RAPID_HOT: 'notifications_rapid_hot',
   PUSH_TOKEN: 'push_token',
   DEVICE_ID: 'device_id',
-  BACKEND_URL: 'backend_url',
 };
 
 // Notification settings type
@@ -51,7 +52,6 @@ const generateDeviceId = (): string => {
 export function useNotifications() {
   const [expoPushToken, setExpoPushToken] = useState<string | null>(null);
   const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [backendUrl, setBackendUrlState] = useState<string | null>(null);
   const [settings, setSettings] = useState<NotificationSettings>({
     momentumNew: true,
     momentumHotAgain: true,
@@ -60,18 +60,22 @@ export function useNotifications() {
   });
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [isRegisteredWithBackend, setIsRegisteredWithBackend] = useState(false);
-  
+
   const notificationListener = useRef<Notifications.EventSubscription | null>(null);
   const responseListener = useRef<Notifications.EventSubscription | null>(null);
-  
+
   // Track if we've already tried to register to avoid duplicate calls
   const hasAttemptedRegistration = useRef(false);
 
-  // Load saved settings, device ID, and backend URL on mount
+  // Convex mutations and actions
+  const registerDeviceMutation = useMutation(api.notificationsQueries.registerDevice);
+  const updateSettingsMutation = useMutation(api.notificationsQueries.updateSettings);
+  const sendTestNotificationAction = useAction(api.notifications.sendTestNotification);
+
+  // Load saved settings and device ID on mount
   useEffect(() => {
     loadSettings();
     loadOrCreateDeviceId();
-    loadBackendUrl();
     registerForPushNotifications();
 
     // Listen for incoming notifications (when app is in foreground)
@@ -95,17 +99,17 @@ export function useNotifications() {
     };
   }, []);
 
-  // Register with backend when we have token, device ID, and backend URL
+  // Register with Convex when we have token and device ID
   useEffect(() => {
-    if (expoPushToken && deviceId && backendUrl && !hasAttemptedRegistration.current) {
+    if (expoPushToken && deviceId && !hasAttemptedRegistration.current) {
       hasAttemptedRegistration.current = true;
       registerWithBackend();
     }
-  }, [expoPushToken, deviceId, backendUrl]);
+  }, [expoPushToken, deviceId]);
 
   // Update backend when settings change (if registered)
   useEffect(() => {
-    if (isRegisteredWithBackend && deviceId && backendUrl) {
+    if (isRegisteredWithBackend && deviceId) {
       updateSettingsOnBackend();
     }
   }, [settings, isRegisteredWithBackend]);
@@ -120,29 +124,6 @@ export function useNotifications() {
       setDeviceId(id);
     } catch (error) {
       console.error('Failed to load/create device ID:', error);
-    }
-  };
-
-  const loadBackendUrl = async () => {
-    try {
-      const url = await AsyncStorage.getItem(STORAGE_KEYS.BACKEND_URL);
-      if (url) {
-        setBackendUrlState(url);
-      }
-    } catch (error) {
-      console.error('Failed to load backend URL:', error);
-    }
-  };
-
-  // Set the backend URL (call this from your app when you know the URL)
-  const setBackendUrl = async (url: string) => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEYS.BACKEND_URL, url);
-      setBackendUrlState(url);
-      // Reset registration flag so we can register with new URL
-      hasAttemptedRegistration.current = false;
-    } catch (error) {
-      console.error('Failed to save backend URL:', error);
     }
   };
 
@@ -194,11 +175,11 @@ export function useNotifications() {
       // Get Expo push token (needed for server-side push notifications)
       try {
         const tokenData = await Notifications.getExpoPushTokenAsync({
-          projectId: 'your-project-id', // TODO: Replace with your Expo project ID from app.json
+          projectId: '48a7ded9-1aff-410c-9249-e6d481ecc3e1',
         });
         const token = tokenData.data;
         console.log('📱 Expo push token:', token.substring(0, 30) + '...');
-        
+
         setExpoPushToken(token);
         await AsyncStorage.setItem(STORAGE_KEYS.PUSH_TOKEN, token);
       } catch (tokenError) {
@@ -223,71 +204,50 @@ export function useNotifications() {
   };
 
   const registerWithBackend = async () => {
-    if (!expoPushToken || !deviceId || !backendUrl) {
+    if (!expoPushToken || !deviceId) {
       return;
     }
 
     try {
-      const response = await fetch(`${backendUrl}/register-device`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      await registerDeviceMutation({
+        deviceId,
+        expoPushToken,
+        notificationSettings: {
+          momentumNew: settings.momentumNew,
+          momentumHotAgain: settings.momentumHotAgain,
+          rapidNew: settings.rapidNew,
+          rapidHotAgain: settings.rapidHotAgain,
         },
-        body: JSON.stringify({
-          expo_push_token: expoPushToken,
-          device_id: deviceId,
-          notification_settings: {
-            momentum_new: settings.momentumNew,
-            momentum_hot_again: settings.momentumHotAgain,
-            rapid_new: settings.rapidNew,
-            rapid_hot_again: settings.rapidHotAgain,
-          },
-        }),
       });
 
-      if (response.ok) {
-        console.log('✅ Registered with backend for push notifications');
-        setIsRegisteredWithBackend(true);
-      } else {
-        console.error('❌ Failed to register with backend:', await response.text());
-        setIsRegisteredWithBackend(false);
-      }
+      console.log('✅ Registered with Convex for push notifications');
+      setIsRegisteredWithBackend(true);
     } catch (error) {
-      console.error('❌ Error registering with backend:', error);
+      console.error('❌ Error registering with Convex:', error);
       setIsRegisteredWithBackend(false);
     }
   };
 
   const updateSettingsOnBackend = async () => {
-    if (!deviceId || !backendUrl) {
+    if (!deviceId) {
       return;
     }
 
     try {
-      const response = await fetch(`${backendUrl}/update-notification-settings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      await updateSettingsMutation({
+        deviceId,
+        notificationSettings: {
+          momentumNew: settings.momentumNew,
+          momentumHotAgain: settings.momentumHotAgain,
+          rapidNew: settings.rapidNew,
+          rapidHotAgain: settings.rapidHotAgain,
         },
-        body: JSON.stringify({
-          device_id: deviceId,
-          notification_settings: {
-            momentum_new: settings.momentumNew,
-            momentum_hot_again: settings.momentumHotAgain,
-            rapid_new: settings.rapidNew,
-            rapid_hot_again: settings.rapidHotAgain,
-          },
-        }),
       });
 
-      if (response.ok) {
-        console.log('✅ Updated notification settings on backend');
-      } else {
-        console.log('Could not update backend settings');
-      }
+      console.log('✅ Updated notification settings on Convex');
     } catch (error) {
-      // Silent fail - backend might not be reachable
-      console.log('Could not update backend settings (backend may be offline)');
+      // Silent fail - Convex might not be reachable
+      console.log('Could not update backend settings:', error);
     }
   };
 
@@ -325,13 +285,13 @@ export function useNotifications() {
     changePercent: number
   ) => {
     // Check if "new stock" notifications are enabled for this scanner
-    const isEnabled = scanner === 'momentum' 
-      ? settings.momentumNew 
+    const isEnabled = scanner === 'momentum'
+      ? settings.momentumNew
       : settings.rapidNew;
 
     if (!isEnabled || !permissionGranted) return;
 
-    const title = scanner === 'momentum' 
+    const title = scanner === 'momentum'
       ? `🚀 ${symbol} Hit Momentum Scanner`
       : `⚡ ${symbol} Rapid Mover Detected`;
 
@@ -358,8 +318,8 @@ export function useNotifications() {
     previousHotPrice: number
   ) => {
     // Check if "hot again" notifications are enabled for this scanner
-    const isEnabled = scanner === 'momentum' 
-      ? settings.momentumHotAgain 
+    const isEnabled = scanner === 'momentum'
+      ? settings.momentumHotAgain
       : settings.rapidHotAgain;
 
     if (!isEnabled || !permissionGranted) return;
@@ -388,61 +348,56 @@ export function useNotifications() {
     await registerForPushNotifications();
   };
 
-  // Send a test notification via backend
-  const sendTestNotification = useCallback(async (type: string = 'rapid_new') => {
-    if (!backendUrl) {
-      console.log('No backend URL configured');
+  // Send a test notification via Convex backend
+  const sendTestNotification = useCallback(async () => {
+    if (!deviceId) {
+      console.log('No device ID');
       return false;
     }
 
     try {
-      const response = await fetch(`${backendUrl}/test-notification?notification_type=${type}`, {
-        method: 'POST',
-      });
-      
-      if (response.ok) {
+      const result = await sendTestNotificationAction({ deviceId });
+      if (result.success) {
         console.log('✅ Test notification sent');
         return true;
       } else {
-        console.error('❌ Failed to send test notification');
+        console.error('❌ Failed to send test notification:', result.message);
         return false;
       }
     } catch (error) {
       console.error('❌ Error sending test notification:', error);
       return false;
     }
-  }, [backendUrl]);
+  }, [deviceId, sendTestNotificationAction]);
 
-  // Manually trigger registration (useful after setting backend URL)
+  // Manually trigger registration (useful after permission is granted)
   const retryBackendRegistration = useCallback(() => {
     hasAttemptedRegistration.current = false;
-    if (expoPushToken && deviceId && backendUrl) {
+    if (expoPushToken && deviceId) {
       registerWithBackend();
     }
-  }, [expoPushToken, deviceId, backendUrl]);
+  }, [expoPushToken, deviceId]);
 
   return {
     // Settings
     settings,
     updateSetting,
-    
+
     // Permission state
     permissionGranted,
     requestPermission,
-    
+
     // Token info
     expoPushToken,
-    
+
     // Local notification triggers (for ScannerContext)
     notifyNewStock,
     notifyHotAgain,
-    
+
     // Backend registration state
     isRegisteredWithBackend,
-    backendUrl,
-    setBackendUrl,
     retryBackendRegistration,
-    
+
     // Testing
     sendTestNotification,
   };

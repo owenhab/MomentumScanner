@@ -1,0 +1,82 @@
+/**
+ * Scanner criteria constants.
+ * Ported from core/config.py
+ */
+
+// ============================================
+// API
+// ============================================
+export const TRADIER_BASE_URL = "https://api.tradier.com/v1";
+
+// ============================================
+// PRICE FILTERS (shared)
+// ============================================
+export const MIN_PRICE = 0.5;
+export const MAX_PRICE = 15.0;
+export const MAX_FLOAT = 10_000_000; // 10M shares
+
+// ============================================
+// MOMENTUM SCANNER CRITERIA
+// ============================================
+export const MIN_GAP_PERCENT = 20.0;
+export const MIN_RELATIVE_VOLUME = 5.0;
+export const PRICE_HISTORY_MINUTES = 5;
+
+// ============================================
+// RAPID MOVER SCANNER CRITERIA
+// ============================================
+export const MIN_2MIN_CHANGE = 7.0;
+export const PRICE_HISTORY_SECONDS = 150; // 2.5 min window
+
+// ============================================
+// NEWS SETTINGS
+// ============================================
+export const NEWS_LOOKBACK_HOURS = 24;
+export const NEWS_CACHE_TTL_MINUTES = 10;
+
+// ============================================
+// HIGHLIGHT CRITERIA (for expanded scanner)
+// ============================================
+export const HIGHLIGHT_MAX_FLOAT = 10_000_000;
+export const HIGHLIGHT_MIN_RVOL = 5.0;
+export const HIGHLIGHT_MAX_PRICE = 20.0;
+export const HIGHLIGHT_MIN_PRICE = 0.5;
+
+// ============================================
+// HOT RESET / TRACKING
+// ============================================
+export const HOT_RESET_PERCENT = 10.0;
+
+// ============================================
+// RAPID MOVER QUALITY FILTERS
+// ============================================
+export const MIN_VOLUME_DELTA = 5000;
+export const STABILITY_WINDOW_SECONDS = 60;
+export const MAX_PRE_SPIKE_RANGE_PCT = 5.0;
+export const VOLUME_HISTORY_SECONDS = 180;
+export const ACTIVITY_WINDOW_SECONDS = 10;
+export const MIN_PRICE_RANGE_PCT = 1.0;
+
+// ============================================
+// PROVEN MOVERS
+// ============================================
+export const PROVEN_MOVER_RVOL_THRESHOLD = 3.0;
+export const PROVEN_MOVER_CLEANUP_DAYS = 30;
+
+// ============================================
+// CONCURRENT API FETCHING
+// ============================================
+export const MAX_CONCURRENT_BATCHES = 10;
+export const SYMBOLS_PER_BATCH = 100;
+
+// ============================================
+// RAPID MOVER TIMING
+// ============================================
+export const RAPID_RETRIGGER_COOLDOWN_SECONDS = 30;
+export const RAPID_HOT_FADE_SECONDS = 10;
+
+// ============================================
+// DASHBOARD
+// ============================================
+export const MOMENTUM_SCAN_INTERVAL_SECONDS = 15;
+export const RAPID_SCAN_INTERVAL_SECONDS = 5;

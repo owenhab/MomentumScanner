@@ -1,19 +1,14 @@
 /**
  * ScannerContext
- * 
- * Centralized data fetching for both scanners with notification integration.
+ *
+ * Real-time scanner data via Convex subscriptions.
+ * Replaces REST polling with useQuery hooks that auto-update.
  * Tracks which stocks are new vs returning to trigger appropriate notifications.
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
-import * as SecureStore from 'expo-secure-store';
-
-// UPDATE THIS to your deployed API URL
-export const API_URL = 'http://192.168.1.185:8000';
-
-// Refresh intervals
-const MOMENTUM_REFRESH_MS = 15000; // 15 seconds
-const RAPID_REFRESH_MS = 5000;     // 5 seconds
+import { useQuery } from 'convex/react';
+import { api } from '../../convex/_generated/api';
 
 type NewsArticle = {
   headline: string;
@@ -30,33 +25,34 @@ export type MomentumResult = {
   gap_percent: number;
   volume: number;
   relative_volume: number;
-  float_shares: number | null;  // Now nullable - may be null for some stocks
-  prev_close: number;     // Reference price (yesterday's close OR today's 4PM close for after-hours)
+  float_shares: number | null;
+  prev_close: number;
   seconds_on_list: number;
   hot_price: number;
-  is_new: boolean;        // First time appearing this session
-  is_hot_again: boolean;  // Just reset due to +10% move
-  meets_highlight_criteria: boolean;  // True if meets full criteria (float/rvol/price)
-  has_fresh_news: boolean;  // True if there's news in the last 24 hours
+  is_new: boolean;
+  is_hot_again: boolean;
+  meets_highlight_criteria: boolean;
+  has_fresh_news: boolean;
   news: NewsArticle[];
+  is_proven_mover?: boolean;
 };
 
 export type RapidMoverResult = {
-  hit_id: string;          // NEW: Unique ID for this hit (same symbol can appear multiple times)
+  hit_id: string;
   symbol: string;
   name: string;
-  price: number;           // Frozen at trigger time
-  change_2min: number;     // Frozen at trigger time
-  float_shares: number | null;  // Now nullable - may be null for some stocks
-  first_seen: string;      // ISO timestamp of when this hit triggered
+  price: number;
+  change_2min: number;
+  float_shares: number | null;
+  first_seen: string;
   seconds_on_list: number;
-  hot_price: number;       // Price when this hit triggered (same as price)
-  volume_delta: number | null;  // Frozen at trigger time
-  is_hot: boolean;              // True for first 10 seconds after trigger
-  meets_highlight_criteria: boolean;  // True if meets float/price criteria (setup stock)
-  has_fresh_news: boolean;      // True if there's news in the last 24 hours
-  is_new?: boolean;             // Client-side tracking
-  is_hot_again?: boolean;       // Client-side tracking
+  hot_price: number;
+  volume_delta: number | null;
+  is_hot: boolean;
+  meets_highlight_criteria: boolean;
+  has_fresh_news: boolean;
+  is_new?: boolean;
+  is_hot_again?: boolean;
 };
 
 // Notification callback type
@@ -71,23 +67,23 @@ type ScannerContextType = {
   momentumLoading: boolean;
   momentumLastUpdate: Date | null;
   momentumError: string | null;
-  
+
   // Rapid mover data
   rapidResults: RapidMoverResult[];
   rapidLoading: boolean;
   rapidLastUpdate: Date | null;
   rapidError: string | null;
-  
+
   // Shared
   marketMode: string;
   hasApiKey: boolean;
-  
+
   // Actions
   refreshMomentum: () => Promise<void>;
   refreshRapid: () => Promise<void>;
   refreshAll: () => Promise<void>;
   clearApiKey: () => Promise<void>;
-  
+
   // Notification registration
   setNotificationCallbacks: (callbacks: NotificationCallback) => void;
 };
@@ -95,26 +91,25 @@ type ScannerContextType = {
 const ScannerContext = createContext<ScannerContextType | undefined>(undefined);
 
 export function ScannerProvider({ children }: { children: ReactNode }) {
-  // Momentum state
+  // Convex real-time queries - these auto-update when data changes!
+  const rawMomentumResults = useQuery(api.momentum.getResults);
+  const rawRapidResults = useQuery(api.rapid.getResults);
+
+  // Local state for processed results (with is_new / is_hot_again tracking)
   const [momentumResults, setMomentumResults] = useState<MomentumResult[]>([]);
-  const [momentumLoading, setMomentumLoading] = useState(false);
   const [momentumLastUpdate, setMomentumLastUpdate] = useState<Date | null>(null);
-  const [momentumError, setMomentumError] = useState<string | null>(null);
-  
-  // Rapid mover state
+  const [momentumError] = useState<string | null>(null);
+
   const [rapidResults, setRapidResults] = useState<RapidMoverResult[]>([]);
-  const [rapidLoading, setRapidLoading] = useState(false);
   const [rapidLastUpdate, setRapidLastUpdate] = useState<Date | null>(null);
-  const [rapidError, setRapidError] = useState<string | null>(null);
-  
-  // Shared state
+  const [rapidError] = useState<string | null>(null);
+
   const [marketMode, setMarketMode] = useState<string>('');
-  const [hasApiKey, setHasApiKey] = useState(false);
 
   // Track seen stocks for notification purposes
   const seenMomentumStocks = useRef<Set<string>>(new Set());
   const seenRapidStocks = useRef<Set<string>>(new Set());
-  
+
   // Track hot prices to detect "hot again" events
   const lastMomentumHotPrices = useRef<Map<string, number>>(new Map());
   const lastRapidHotPrices = useRef<Map<string, number>>(new Map());
@@ -126,199 +121,125 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     notificationCallbacks.current = callbacks;
   }, []);
 
-  // Check for API key on mount
+  // Process momentum results when Convex data updates
   useEffect(() => {
-    const checkApiKey = async () => {
-      const key = await SecureStore.getItemAsync('tradier_api_key');
-      setHasApiKey(!!key);
-    };
-    checkApiKey();
-  }, []);
+    if (!rawMomentumResults) return;
 
-  // Fetch momentum scan results
-  const refreshMomentum = useCallback(async () => {
-    const tradierKey = await SecureStore.getItemAsync('tradier_api_key');
+    const resultsList = rawMomentumResults.results ?? [];
+    const processedResults: MomentumResult[] = resultsList.map((result: any) => {
+      const isNew = !seenMomentumStocks.current.has(result.symbol);
+      const previousHotPrice = lastMomentumHotPrices.current.get(result.symbol);
+      const isHotAgain = !isNew &&
+        previousHotPrice !== undefined &&
+        result.hot_price !== previousHotPrice &&
+        result.seconds_on_list < 5;
 
-    if (!tradierKey) {
-      setMomentumError('No API key configured');
-      return;
-    }
+      // Send notifications
+      if (notificationCallbacks.current) {
+        if (isNew) {
+          notificationCallbacks.current.onNewStock(
+            'momentum',
+            result.symbol,
+            result.price,
+            result.gap_percent
+          );
+        } else if (isHotAgain && previousHotPrice) {
+          notificationCallbacks.current.onHotAgain(
+            'momentum',
+            result.symbol,
+            result.price,
+            previousHotPrice
+          );
+        }
+      }
 
-    setMomentumLoading(true);
-    setMomentumError(null);
+      // Update tracking
+      seenMomentumStocks.current.add(result.symbol);
+      lastMomentumHotPrices.current.set(result.symbol, result.hot_price);
 
-    try {
-      const headers: Record<string, string> = {
-        'X-Tradier-Key': tradierKey,
+      return {
+        ...result,
+        is_new: isNew,
+        is_hot_again: isHotAgain,
+        news: [], // News fetched separately via NewsModal
       };
+    });
 
-      const response = await fetch(`${API_URL}/scan`, { headers });
-      const data = await response.json();
+    setMomentumResults(processedResults);
+    setMomentumLastUpdate(new Date());
+  }, [rawMomentumResults]);
 
-      if (data.success) {
-        setMarketMode(data.market_mode || '');
-        
-        // Process results and detect new/hot-again stocks
-        const processedResults: MomentumResult[] = data.results.map((result: any) => {
-          const isNew = !seenMomentumStocks.current.has(result.symbol);
-          const previousHotPrice = lastMomentumHotPrices.current.get(result.symbol);
-          const isHotAgain = !isNew && 
-            previousHotPrice !== undefined && 
-            result.hot_price !== previousHotPrice &&
-            result.seconds_on_list < 5; // Just reset
+  // Process rapid results when Convex data updates
+  useEffect(() => {
+    if (!rawRapidResults) return;
 
-          // Send notifications
-          if (notificationCallbacks.current) {
-            if (isNew) {
-              notificationCallbacks.current.onNewStock(
-                'momentum',
-                result.symbol,
-                result.price,
-                result.gap_percent
-              );
-            } else if (isHotAgain && previousHotPrice) {
-              notificationCallbacks.current.onHotAgain(
-                'momentum',
-                result.symbol,
-                result.price,
-                previousHotPrice
-              );
-            }
-          }
+    const resultsList = rawRapidResults.results ?? [];
+    const processedResults: RapidMoverResult[] = resultsList.map((result: any) => {
+      const isNew = !seenRapidStocks.current.has(result.symbol);
+      const previousHotPrice = lastRapidHotPrices.current.get(result.symbol);
+      const isHotAgain = !isNew &&
+        previousHotPrice !== undefined &&
+        result.hot_price !== previousHotPrice &&
+        result.seconds_on_list < 5;
 
-          // Update tracking
-          seenMomentumStocks.current.add(result.symbol);
-          lastMomentumHotPrices.current.set(result.symbol, result.hot_price);
-
-          return {
-            ...result,
-            is_new: isNew,
-            is_hot_again: isHotAgain,
-          };
-        });
-
-        // Sort by gap_percent descending (leading gaper at top)
-        processedResults.sort((a, b) => b.gap_percent - a.gap_percent);
-        
-        setMomentumResults(processedResults);
-        setMomentumLastUpdate(new Date());
-      } else {
-        setMomentumError(data.error || 'Unknown error');
+      // Send notifications
+      if (notificationCallbacks.current) {
+        if (isNew) {
+          notificationCallbacks.current.onNewStock(
+            'rapid',
+            result.symbol,
+            result.price,
+            result.change_2min
+          );
+        } else if (isHotAgain && previousHotPrice) {
+          notificationCallbacks.current.onHotAgain(
+            'rapid',
+            result.symbol,
+            result.price,
+            previousHotPrice
+          );
+        }
       }
-    } catch (err) {
-      setMomentumError('Could not connect to server');
-      console.error('Momentum fetch error:', err);
-    } finally {
-      setMomentumLoading(false);
+
+      // Update tracking
+      seenRapidStocks.current.add(result.symbol);
+      lastRapidHotPrices.current.set(result.symbol, result.hot_price);
+
+      return {
+        ...result,
+        is_new: isNew,
+        is_hot_again: isHotAgain,
+      };
+    });
+
+    setRapidResults(processedResults);
+    setRapidLastUpdate(new Date());
+  }, [rawRapidResults]);
+
+  // Fetch market mode from Convex
+  const rawMarketStatus = useQuery(api.market.getStatus);
+  useEffect(() => {
+    if (rawMarketStatus) {
+      setMarketMode(rawMarketStatus.market_mode || '');
     }
-  }, []);
+  }, [rawMarketStatus]);
 
-  // Fetch rapid mover scan results
-  const refreshRapid = useCallback(async () => {
-    const tradierKey = await SecureStore.getItemAsync('tradier_api_key');
-    
-    if (!tradierKey) {
-      setRapidError('No API key configured');
-      return;
-    }
-
-    setRapidLoading(true);
-    setRapidError(null);
-
-    try {
-      const response = await fetch(`${API_URL}/rapid`, {
-        headers: { 'X-Tradier-Key': tradierKey },
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        // Process results and detect new/hot-again stocks
-        const processedResults: RapidMoverResult[] = data.results.map((result: any) => {
-          const isNew = !seenRapidStocks.current.has(result.symbol);
-          const previousHotPrice = lastRapidHotPrices.current.get(result.symbol);
-          const isHotAgain = !isNew && 
-            previousHotPrice !== undefined && 
-            result.hot_price !== previousHotPrice &&
-            result.seconds_on_list < 5; // Just reset
-
-          // Send notifications
-          if (notificationCallbacks.current) {
-            if (isNew) {
-              notificationCallbacks.current.onNewStock(
-                'rapid',
-                result.symbol,
-                result.price,
-                result.change_2min
-              );
-            } else if (isHotAgain && previousHotPrice) {
-              notificationCallbacks.current.onHotAgain(
-                'rapid',
-                result.symbol,
-                result.price,
-                previousHotPrice
-              );
-            }
-          }
-
-          // Update tracking
-          seenRapidStocks.current.add(result.symbol);
-          lastRapidHotPrices.current.set(result.symbol, result.hot_price);
-
-          return {
-            ...result,
-            is_new: isNew,
-            is_hot_again: isHotAgain,
-          };
-        });
-
-        // Backend already sorts by first_seen (newest first) - preserve that order
-        setRapidResults(processedResults);
-        setRapidLastUpdate(new Date());
-      } else {
-        setRapidError(data.error || 'Unknown error');
-      }
-    } catch (err) {
-      setRapidError('Could not connect to server');
-      console.error('Rapid fetch error:', err);
-    } finally {
-      setRapidLoading(false);
-    }
-  }, []);
-
-  const refreshAll = useCallback(async () => {
-    await Promise.all([refreshMomentum(), refreshRapid()]);
-  }, [refreshMomentum, refreshRapid]);
+  // These are no-ops now since Convex subscriptions auto-refresh
+  const refreshMomentum = useCallback(async () => {}, []);
+  const refreshRapid = useCallback(async () => {}, []);
+  const refreshAll = useCallback(async () => {}, []);
 
   const clearApiKey = useCallback(async () => {
-    await SecureStore.deleteItemAsync('tradier_api_key');
-    setHasApiKey(false);
-    setMomentumResults([]);
-    setRapidResults([]);
-    
-    // Clear tracking
     seenMomentumStocks.current.clear();
     seenRapidStocks.current.clear();
     lastMomentumHotPrices.current.clear();
     lastRapidHotPrices.current.clear();
+    setMomentumResults([]);
+    setRapidResults([]);
   }, []);
 
-  // Auto-refresh intervals
-  useEffect(() => {
-    if (!hasApiKey) return;
-
-    // Initial fetch
-    refreshMomentum();
-    refreshRapid();
-
-    // Set up intervals
-    const momentumInterval = setInterval(refreshMomentum, MOMENTUM_REFRESH_MS);
-    const rapidInterval = setInterval(refreshRapid, RAPID_REFRESH_MS);
-
-    return () => {
-      clearInterval(momentumInterval);
-      clearInterval(rapidInterval);
-    };
-  }, [hasApiKey, refreshMomentum, refreshRapid]);
+  const momentumLoading = rawMomentumResults === undefined;
+  const rapidLoading = rawRapidResults === undefined;
 
   return (
     <ScannerContext.Provider
@@ -332,7 +253,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
         rapidLastUpdate,
         rapidError,
         marketMode,
-        hasApiKey,
+        hasApiKey: true, // Always true with Convex (key is server-side env var)
         refreshMomentum,
         refreshRapid,
         refreshAll,
