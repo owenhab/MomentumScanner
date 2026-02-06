@@ -7,9 +7,10 @@
  * Sources: Yahoo Finance RSS, Google News RSS, TickerTick API
  */
 
-import { action } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { NEWS_CACHE_TTL_MINUTES } from "./lib/config";
 
 // ============================================
 // RSS PARSING HELPER
@@ -265,6 +266,56 @@ export const getForSymbol = action({
           ? `Aggregated from ${sources.size} sources: ${Array.from(sources).sort().join(", ")}`
           : "No recent news found",
     };
+  },
+});
+
+// ============================================
+// BACKGROUND NEWS PREFETCH
+// ============================================
+
+/**
+ * Prefetch news for all symbols currently in scan results.
+ * Runs on a cron to keep the newsCache populated so the
+ * "has_fresh_news" flag is accurate and the 📰 button appears.
+ */
+export const prefetchNews = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    // Get all symbols currently in momentum + rapid results
+    const activeSymbols = await ctx.runQuery(
+      internal.scanningQueries.getActiveSymbols
+    );
+
+    if (activeSymbols.length === 0) return;
+
+    // For each symbol, check if cache is still fresh; if not, fetch
+    let fetched = 0;
+    for (const { symbol, name } of activeSymbols) {
+      const cached = await ctx.runQuery(internal.newsQueries.getCached, {
+        symbol,
+      });
+
+      // Skip if cache is still valid
+      if (cached) continue;
+
+      // Fetch fresh news
+      const articles = await fetchAggregatedNews(symbol, name, 10, 48);
+
+      // Cache result
+      await ctx.runMutation(internal.newsQueries.cacheNews, {
+        symbol,
+        articles,
+        hasNews: articles.length > 0,
+      });
+
+      fetched++;
+    }
+
+    if (fetched > 0) {
+      console.log(
+        `News prefetch: refreshed ${fetched}/${activeSymbols.length} symbols`
+      );
+    }
   },
 });
 

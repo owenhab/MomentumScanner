@@ -445,6 +445,33 @@ export const writeRapidHits = internalMutation({
 });
 
 // ============================================
+// ACTIVE SYMBOLS (for news prefetch)
+// ============================================
+
+export const getActiveSymbols = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const momentumResults = await ctx.db.query("momentumResults").collect();
+    const rapidResults = await ctx.db.query("rapidResults").collect();
+
+    const symbolMap = new Map<string, string>();
+    for (const r of momentumResults) {
+      symbolMap.set(r.symbol, r.name);
+    }
+    for (const r of rapidResults) {
+      if (!symbolMap.has(r.symbol)) {
+        symbolMap.set(r.symbol, r.name);
+      }
+    }
+
+    return Array.from(symbolMap.entries()).map(([symbol, name]) => ({
+      symbol,
+      name,
+    }));
+  },
+});
+
+// ============================================
 // NEWS CACHE STATUS
 // ============================================
 

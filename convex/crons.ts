@@ -40,6 +40,18 @@ crons.cron(
 );
 
 // ============================================
+// NEWS PREFETCH
+// ============================================
+
+// Prefetch news for active scan results: every 5 minutes
+// Keeps newsCache populated so "has_fresh_news" flag is accurate
+crons.interval(
+  "news prefetch",
+  { minutes: 5 },
+  internal.news.prefetchNews
+);
+
+// ============================================
 // CLEANUP CRONS
 // ============================================
 
@@ -69,6 +81,13 @@ crons.interval(
   "cleanup price snapshots",
   { seconds: 30 },
   internal.cleanup.priceSnapshots
+);
+
+// Cleanup rapid results: daily at 10 PM CST = 4:00 UTC
+crons.cron(
+  "cleanup rapid results",
+  "0 4 * * *",
+  internal.cleanup.rapidResults
 );
 
 // Cleanup old scan states: every hour

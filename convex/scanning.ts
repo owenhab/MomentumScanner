@@ -407,11 +407,8 @@ export const runRapidScan = internalAction({
     });
 
     try {
-      const t0 = Date.now();
-
       // Get stock universe (returned as array to avoid Convex 1024 field limit)
       const universeArray = await ctx.runQuery(internal.databaseQueries.getStockUniverse);
-      console.log(`[rapid] getStockUniverse: ${Date.now() - t0}ms (${universeArray.length} stocks)`);
 
       if (universeArray.length === 0) {
         await ctx.runMutation(internal.scanningQueries.completeScanState, {
@@ -429,12 +426,9 @@ export const runRapidScan = internalAction({
       }
       const symbols = Object.keys(universe);
 
-      const t1 = Date.now();
       const allQuotes = await fetchAllQuotes(symbols, apiKey, marketMode);
-      console.log(`[rapid] fetchAllQuotes: ${Date.now() - t1}ms`);
 
       // Get existing tracking (array -> map)
-      const t2 = Date.now();
       const rapidTrackingArr = await ctx.runQuery(
         internal.scanningQueries.getRapidTracking
       );
@@ -442,10 +436,8 @@ export const runRapidScan = internalAction({
       for (const t of rapidTrackingArr) {
         rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter };
       }
-      console.log(`[rapid] getRapidTracking: ${Date.now() - t2}ms`);
 
       // Get price history for 2-min via compact snapshots
-      const t3 = Date.now();
       const snapshots = await ctx.runQuery(
         internal.scanningQueries.getPriceSnapshots,
         { tracker: "2min" }
@@ -458,16 +450,12 @@ export const runRapidScan = internalAction({
           priceHistoryMap[sym].push({ price: val.p, volume: val.v, recordedAt: snap.recordedAt });
         }
       }
-      console.log(`[rapid] getPriceSnapshots: ${Date.now() - t3}ms (${snapshots.length} snapshots)`);
-
       // Get news cache status (array -> map)
-      const t4 = Date.now();
       const newsArr = await ctx.runQuery(internal.scanningQueries.getNewsCacheStatus);
       const newsStatus: Record<string, boolean> = {};
       for (const n of newsArr) {
         newsStatus[n.symbol] = n.hasNews;
       }
-      console.log(`[rapid] getNewsCacheStatus: ${Date.now() - t4}ms`);
 
       // Build snapshot data for all quoted symbols
       const snapshotData: Record<string, { p: number; v?: number }> = {};
@@ -703,9 +691,6 @@ export const runRapidScan = internalAction({
         }
       }
 
-      const tWrite = Date.now();
-      console.log(`[rapid] processing: ${tWrite - t4}ms`);
-
       // Write new hits
       if (newHits.length > 0) {
         await ctx.runMutation(internal.scanningQueries.writeRapidHits, {
@@ -729,8 +714,6 @@ export const runRapidScan = internalAction({
           data: JSON.stringify(snapshotData),
         });
       }
-      console.log(`[rapid] writes: ${Date.now() - tWrite}ms (1 snapshot, ${snapshotSymbolCount} symbols)`);
-
       // Send push notifications
       for (const alert of rapidAlerts) {
         await ctx.scheduler.runAfter(
@@ -745,8 +728,6 @@ export const runRapidScan = internalAction({
           }
         );
       }
-
-      console.log(`[rapid] total scan: ${Date.now() - t0}ms (${newHits.length} hits)`);
 
       await ctx.runMutation(internal.scanningQueries.completeScanState, {
         scanId,

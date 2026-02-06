@@ -15,7 +15,11 @@
       "Bash(findstr:*)",
       "Bash(ls:*)",
       "Bash(npm uninstall:*)",
-      "WebFetch(domain:docs.convex.dev)"
+      "WebFetch(domain:docs.convex.dev)",
+      "Bash(tree:*)",
+      "Bash(npx tsc:*)",
+      "Bash(npx -p typescript tsc:*)",
+      "Bash(git stash:*)"
     ]
   }
 }

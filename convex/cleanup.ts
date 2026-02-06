@@ -139,6 +139,19 @@ export const scanStates = internalMutation({
 });
 
 /**
+ * Clear all rapid mover results. Runs nightly at 10 PM CST.
+ */
+export const rapidResults = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const all = await ctx.db.query("rapidResults").collect();
+    for (const entry of all) {
+      await ctx.db.delete(entry._id);
+    }
+  },
+});
+
+/**
  * One-time utility: clear ALL running scan states.
  * Call from the Convex dashboard to unstick scans after a deploy.
  */
