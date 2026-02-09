@@ -19,7 +19,8 @@
       "Bash(tree:*)",
       "Bash(npx tsc:*)",
       "Bash(npx -p typescript tsc:*)",
-      "Bash(git stash:*)"
+      "Bash(git stash:*)",
+      "WebFetch(domain:twelvedata.com)"
     ]
   }
 }

@@ -76,3 +76,17 @@ export function isExtendedHours(): boolean {
   const mode = getMarketMode();
   return mode === "premarket" || mode === "afterhours";
 }
+
+/**
+ * Check if current time is within active scanning hours.
+ * Only allow live data fetching during 6:00 AM - 4:00 PM CST (7:00 AM - 5:00 PM ET).
+ * Outside this window, scans should be skipped to conserve resources.
+ */
+export function isWithinActiveHours(): boolean {
+  const et = getEasternTime();
+  const timeMinutes = et.getHours() * 60 + et.getMinutes();
+
+  // 6:00 AM CST = 7:00 AM ET = 420 minutes
+  // 4:00 PM CST = 5:00 PM ET = 1020 minutes
+  return timeMinutes >= 420 && timeMinutes < 1020;
+}

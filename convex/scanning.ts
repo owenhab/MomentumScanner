@@ -11,7 +11,7 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { fetchAllQuotes, type ProcessedQuote } from "./lib/tradierApi";
-import { getMarketMode } from "./lib/market";
+import { getMarketMode, isWithinActiveHours } from "./lib/market";
 import {
   MIN_GAP_PERCENT,
   MIN_RELATIVE_VOLUME,
@@ -38,6 +38,9 @@ import {
 export const runMomentumScan = internalAction({
   args: {},
   handler: async (ctx) => {
+    // Skip scanning outside active hours (6 AM - 4 PM CST)
+    if (!isWithinActiveHours()) return;
+
     const marketMode = getMarketMode();
 
     // Skip scanning when market is closed
@@ -388,6 +391,9 @@ export const runMomentumScan = internalAction({
 export const runRapidScan = internalAction({
   args: {},
   handler: async (ctx) => {
+    // Skip scanning outside active hours (6 AM - 4 PM CST)
+    if (!isWithinActiveHours()) return;
+
     const marketMode = getMarketMode();
     if (marketMode === "closed") return;
 

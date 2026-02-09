@@ -11,6 +11,7 @@ import { action, internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { NEWS_CACHE_TTL_MINUTES } from "./lib/config";
+import { isWithinActiveHours } from "./lib/market";
 
 // ============================================
 // RSS PARSING HELPER
@@ -281,6 +282,9 @@ export const getForSymbol = action({
 export const prefetchNews = internalAction({
   args: {},
   handler: async (ctx) => {
+    // Skip news prefetch outside active hours (6 AM - 4 PM CST)
+    if (!isWithinActiveHours()) return;
+
     // Get all symbols currently in momentum + rapid results
     const activeSymbols = await ctx.runQuery(
       internal.scanningQueries.getActiveSymbols
