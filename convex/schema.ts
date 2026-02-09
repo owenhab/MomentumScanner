@@ -172,6 +172,16 @@ export default defineSchema({
   // NEWS CACHE
   // Cached news articles per symbol (10-min TTL)
   // ============================================
+  // ============================================
+  // SCANNER SETTINGS
+  // Global scanner settings (price universe toggles)
+  // ============================================
+  scannerSettings: defineTable({
+    includePennyStocks: v.boolean(), // Include stocks below $0.50
+    includeLargeStocks: v.boolean(), // Include stocks above $50
+    lastUpdated: v.number(),
+  }),
+
   newsCache: defineTable({
     symbol: v.string(),
     articles: v.array(

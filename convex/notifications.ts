@@ -53,17 +53,27 @@ export const sendScannerAlert = internalAction({
 
     if (subscribedTokens.length === 0) return;
 
-    // Build notification
-    const scannerName =
-      args.scanner === "momentum" ? "Momentum" : "Rapid Mover";
-    const alertLabel =
-      args.alertType === "new" ? "New Alert" : "🔥 Hot Again";
+    // Build notification - match the same format as local notifications
+    let title: string;
+    let body: string;
 
-    const title = `${scannerName}: ${args.symbol} ${alertLabel}`;
-    const body =
-      args.scanner === "momentum"
-        ? `${args.symbol} gapping +${args.changePercent}% at $${args.price.toFixed(2)}`
-        : `${args.symbol} moved +${args.changePercent}% in 2min at $${args.price.toFixed(2)}`;
+    if (args.alertType === "new") {
+      title =
+        args.scanner === "momentum"
+          ? `🚀 ${args.symbol} Hit Momentum Scanner`
+          : `⚡ ${args.symbol} Rapid Mover Detected`;
+      body =
+        args.scanner === "momentum"
+          ? `$${args.price.toFixed(2)} | Gap: ${args.changePercent >= 0 ? "+" : ""}${args.changePercent.toFixed(1)}%`
+          : `$${args.price.toFixed(2)} | Move: ${args.changePercent >= 0 ? "+" : ""}${args.changePercent.toFixed(1)}% in 2min`;
+    } else {
+      // hotAgain
+      title =
+        args.scanner === "momentum"
+          ? `🔥 ${args.symbol} Hot Again!`
+          : `🔥 ${args.symbol} Surging Again!`;
+      body = `$${args.price.toFixed(2)} | +${args.changePercent.toFixed(1)}% surge`;
+    }
 
     // Send via Expo Push API
     const messages = subscribedTokens.map((token) => ({

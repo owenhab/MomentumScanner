@@ -12,8 +12,15 @@ export const TRADIER_BASE_URL = "https://api.tradier.com/v1";
 // PRICE FILTERS (shared)
 // ============================================
 export const MIN_PRICE = 0.5;
-export const MAX_PRICE = 15.0;
+export const MAX_PRICE = 50.0;
 export const MAX_FLOAT = 10_000_000; // 10M shares
+
+// Price universe thresholds
+// Default range: $0.50 - $50
+// Penny stocks toggle: includes stocks below $0.50
+// Large stocks toggle: includes stocks above $50
+export const PENNY_STOCK_THRESHOLD = 0.5;
+export const LARGE_STOCK_THRESHOLD = 50.0;
 
 // ============================================
 // MOMENTUM SCANNER CRITERIA
@@ -39,7 +46,7 @@ export const NEWS_CACHE_TTL_MINUTES = 10;
 // ============================================
 export const HIGHLIGHT_MAX_FLOAT = 10_000_000;
 export const HIGHLIGHT_MIN_RVOL = 5.0;
-export const HIGHLIGHT_MAX_PRICE = 20.0;
+export const HIGHLIGHT_MAX_PRICE = 50.0;
 export const HIGHLIGHT_MIN_PRICE = 0.5;
 
 // ============================================

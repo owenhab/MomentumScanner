@@ -29,6 +29,8 @@ import {
   RAPID_HOT_FADE_SECONDS,
   MIN_PRICE_RANGE_PCT,
   ACTIVITY_WINDOW_SECONDS,
+  PENNY_STOCK_THRESHOLD,
+  LARGE_STOCK_THRESHOLD,
 } from "./lib/config";
 
 // ============================================
@@ -118,6 +120,12 @@ export const runMomentumScan = internalAction({
         }
       }
 
+      // Get scanner settings for price universe filtering
+      const scannerSettings = await ctx.runQuery(
+        internal.scanningQueries.getScannerSettings
+      );
+      const { includePennyStocks, includeLargeStocks } = scannerSettings;
+
       // Check news cache for all qualifying symbols (array -> map)
       const newsArr = await ctx.runQuery(internal.scanningQueries.getNewsCacheStatus);
       const newsStatus: Record<string, boolean> = {};
@@ -173,6 +181,14 @@ export const runMomentumScan = internalAction({
         const volume = quote.volume;
 
         if (!price || price <= 0) continue;
+
+        // PRICE UNIVERSE FILTERING
+        // Default range: $0.50 - $50 based on LIVE price.
+        // If a $0.40 stock squeezes to $0.60, it enters the default range.
+        // If a $0.60 stock falls to $0.40, it leaves the default range.
+        // Penny/Large toggles expand the range to include those territories.
+        if (price < PENNY_STOCK_THRESHOLD && !includePennyStocks) continue;
+        if (price > LARGE_STOCK_THRESHOLD && !includeLargeStocks) continue;
 
         // GAP CALCULATION
         let referencePrice: number;
@@ -274,14 +290,16 @@ export const runMomentumScan = internalAction({
         }
 
         // Collect alerts for push notifications
-        if (isNewStock && meetsHighlightCriteria) {
+        // Send for ALL qualifying stocks, not just highlighted ones,
+        // so push notifications match local notification behavior
+        if (isNewStock) {
           newStockAlerts.push({
             symbol,
             price,
             gapPercent: Math.round(gapPercent * 100) / 100,
           });
         }
-        if (isHotAgain && meetsHighlightCriteria) {
+        if (isHotAgain) {
           hotAgainAlerts.push({
             symbol,
             price,
@@ -456,6 +474,12 @@ export const runRapidScan = internalAction({
           priceHistoryMap[sym].push({ price: val.p, volume: val.v, recordedAt: snap.recordedAt });
         }
       }
+      // Get scanner settings for price universe filtering
+      const scannerSettings = await ctx.runQuery(
+        internal.scanningQueries.getScannerSettings
+      );
+      const { includePennyStocks, includeLargeStocks } = scannerSettings;
+
       // Get news cache status (array -> map)
       const newsArr = await ctx.runQuery(internal.scanningQueries.getNewsCacheStatus);
       const newsStatus: Record<string, boolean> = {};
@@ -504,8 +528,14 @@ export const runRapidScan = internalAction({
 
         if (!price || price <= 0) continue;
 
-        // Collect for snapshot
+        // Collect for snapshot BEFORE price filtering so we have history
+        // when stocks cross price thresholds
         snapshotData[symbol] = { p: price, v: volume || undefined };
+
+        // PRICE UNIVERSE FILTERING (same logic as momentum)
+        // Filter based on live price - stocks crossing thresholds are handled dynamically
+        if (price < PENNY_STOCK_THRESHOLD && !includePennyStocks) continue;
+        if (price > LARGE_STOCK_THRESHOLD && !includeLargeStocks) continue;
 
         // Calculate 2-min change from price history
         const symbolHistory = priceHistoryMap[symbol] ?? [];
@@ -686,15 +716,15 @@ export const runRapidScan = internalAction({
           hitCounter,
         });
 
-        // Collect alerts
-        if (meetsHighlight) {
-          rapidAlerts.push({
-            symbol,
-            price,
-            changePercent: Math.round(change2min * 100) / 100,
-            alertType: isHot ? "hotAgain" : "new",
-          });
-        }
+        // Collect alerts for push notifications
+        // Send for ALL qualifying stocks, not just highlighted ones,
+        // so push notifications match local notification behavior
+        rapidAlerts.push({
+          symbol,
+          price,
+          changePercent: Math.round(change2min * 100) / 100,
+          alertType: isHot ? "hotAgain" : "new",
+        });
       }
 
       // Write new hits

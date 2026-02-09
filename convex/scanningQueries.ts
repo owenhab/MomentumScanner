@@ -475,6 +475,21 @@ export const getActiveSymbols = internalQuery({
 // NEWS CACHE STATUS
 // ============================================
 
+// ============================================
+// SCANNER SETTINGS
+// ============================================
+
+export const getScannerSettings = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const settings = await ctx.db.query("scannerSettings").first();
+    return {
+      includePennyStocks: settings?.includePennyStocks ?? false,
+      includeLargeStocks: settings?.includeLargeStocks ?? false,
+    };
+  },
+});
+
 export const getNewsCacheStatus = internalQuery({
   args: {},
   handler: async (ctx) => {

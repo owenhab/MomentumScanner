@@ -51,11 +51,8 @@ export default function DashboardScreen() {
 
   const getHeatEmoji = (seconds: number): string => {
     if (seconds < 60) return '🔥';
-    if (seconds < 180) return '🔴';
-    if (seconds < 300) return '🟠';
-    if (seconds < 600) return '🟡';
-    if (seconds < 1200) return '⚪';
-    if (seconds < 1800) return '🔵';
+    if (seconds < 300) return '🔴';
+    if (seconds < 600) return '🟠';
     return '❄️';
   };
 
@@ -299,7 +296,7 @@ export default function DashboardScreen() {
       {/* Legend */}
       <View style={styles.legend}>
         <Text style={styles.legendText}>
-          🔥 Hot/New  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ Fading
+          🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+
         </Text>
       </View>
     </View>

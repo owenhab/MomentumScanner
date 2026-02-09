@@ -274,7 +274,9 @@ export function useNotifications() {
 
   // ============================================
   // LOCAL NOTIFICATION FUNCTIONS
-  // (Used when app is open - triggered by ScannerContext)
+  // (Fallback when push notifications are NOT registered -
+  //  if push is active, Convex backend sends the same alerts
+  //  and they'll display via the foreground notification handler)
   // ============================================
 
   // Send a local notification when a new stock hits a scanner
@@ -284,6 +286,10 @@ export function useNotifications() {
     price: number,
     changePercent: number
   ) => {
+    // Skip local notification if push is registered - Convex will send it
+    // and the foreground handler will display it (avoids duplicates)
+    if (isRegisteredWithBackend) return;
+
     // Check if "new stock" notifications are enabled for this scanner
     const isEnabled = scanner === 'momentum'
       ? settings.momentumNew
@@ -308,7 +314,7 @@ export function useNotifications() {
       },
       trigger: null, // Immediate notification
     });
-  }, [settings.momentumNew, settings.rapidNew, permissionGranted]);
+  }, [settings.momentumNew, settings.rapidNew, permissionGranted, isRegisteredWithBackend]);
 
   // Send a local notification when a stock becomes "hot" again
   const notifyHotAgain = useCallback(async (
@@ -317,6 +323,9 @@ export function useNotifications() {
     price: number,
     previousHotPrice: number
   ) => {
+    // Skip local notification if push is registered - Convex will send it
+    if (isRegisteredWithBackend) return;
+
     // Check if "hot again" notifications are enabled for this scanner
     const isEnabled = scanner === 'momentum'
       ? settings.momentumHotAgain
@@ -341,7 +350,7 @@ export function useNotifications() {
       },
       trigger: null,
     });
-  }, [settings.momentumHotAgain, settings.rapidHotAgain, permissionGranted]);
+  }, [settings.momentumHotAgain, settings.rapidHotAgain, permissionGranted, isRegisteredWithBackend]);
 
   // Request permission manually (for settings screen)
   const requestPermission = async () => {

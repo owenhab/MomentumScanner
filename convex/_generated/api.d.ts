@@ -23,6 +23,7 @@ import type * as newsQueries from "../newsQueries.js";
 import type * as notifications from "../notifications.js";
 import type * as notificationsQueries from "../notificationsQueries.js";
 import type * as rapid from "../rapid.js";
+import type * as scannerSettings from "../scannerSettings.js";
 import type * as scanning from "../scanning.js";
 import type * as scanningQueries from "../scanningQueries.js";
 import type * as tradier from "../tradier.js";
@@ -49,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   notifications: typeof notifications;
   notificationsQueries: typeof notificationsQueries;
   rapid: typeof rapid;
+  scannerSettings: typeof scannerSettings;
   scanning: typeof scanning;
   scanningQueries: typeof scanningQueries;
   tradier: typeof tradier;

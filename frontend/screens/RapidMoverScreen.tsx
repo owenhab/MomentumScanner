@@ -75,10 +75,9 @@ export default function RapidMoverScreen() {
     
     const seconds = item.seconds_on_list;
     if (seconds < 60) return '🔥';
-    if (seconds < 180) return '🔴';
-    if (seconds < 300) return '🟠';
-    if (seconds < 600) return '🟡';
-    return '⚪';  // 10 min max now
+    if (seconds < 300) return '🔴';
+    if (seconds < 600) return '🟠';
+    return '❄️';
   };
 
   const formatFloat = (shares: number | null): string => {
@@ -210,7 +209,7 @@ export default function RapidMoverScreen() {
 
       {displayRapidResults.length > 0 && (
         <View style={styles.legendRow}>
-          <Text style={styles.legendText}>🔥 Hot/New  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ Fading</Text>
+          <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+</Text>
         </View>
       )}
 

@@ -51,11 +51,8 @@ export default function MomentumScreen() {
 
   const getHeatEmoji = (seconds: number): string => {
     if (seconds < 60) return '🔥';
-    if (seconds < 180) return '🔴';
-    if (seconds < 300) return '🟠';
-    if (seconds < 600) return '🟡';
-    if (seconds < 1200) return '⚪';
-    if (seconds < 1800) return '🔵';
+    if (seconds < 300) return '🔴';
+    if (seconds < 600) return '🟠';
     return '❄️';
   };
 
@@ -193,7 +190,7 @@ export default function MomentumScreen() {
 
       {displayMomentumResults.length > 0 && (
         <View style={styles.legendRow}>
-          <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ 10-20m  🔵 20-30m  ❄️ &gt;30m</Text>
+          <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+</Text>
         </View>
       )}
 

@@ -20,6 +20,7 @@ import * as SecureStore from 'expo-secure-store';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useNotifications, NotificationSettings } from '../hooks/useNotifications';
+import { useScannerSettings } from '../hooks/useScannerSettings';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 
@@ -40,6 +41,13 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   // Get health status from Convex
   const healthStatus = useQuery(api.health.check);
+
+  // Scanner settings (price universe toggles)
+  const {
+    settings: scannerSettings,
+    togglePennyStocks,
+    toggleLargeStocks,
+  } = useScannerSettings();
 
   const handleDisconnect = () => {
     Alert.alert(
@@ -291,6 +299,58 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         </View>
       </View>
 
+      {/* Symbol Universe Section */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Symbol Universe</Text>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardIcon}>{"$"}</Text>
+            <Text style={styles.cardTitle}>Price Range</Text>
+          </View>
+
+          <View style={styles.universeNote}>
+            <Text style={styles.universeNoteText}>
+              Default range: $0.50 - $50. Stocks that cross into the default range
+              during trading (e.g. a $0.40 stock squeezing to $0.60) are automatically
+              included.
+            </Text>
+          </View>
+
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleContent}>
+              <Text style={styles.toggleTitle}>Penny Stocks</Text>
+              <Text style={styles.toggleSubtitle}>
+                Include stocks below $0.50
+              </Text>
+            </View>
+            <Switch
+              value={scannerSettings.includePennyStocks}
+              onValueChange={(value) => togglePennyStocks(value)}
+              trackColor={{ false: '#2a2a4a', true: '#4ade80' }}
+              thumbColor="#fff"
+            />
+          </View>
+
+          <View style={styles.innerDivider} />
+
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleContent}>
+              <Text style={styles.toggleTitle}>Large Cap Stocks</Text>
+              <Text style={styles.toggleSubtitle}>
+                Include stocks above $50
+              </Text>
+            </View>
+            <Switch
+              value={scannerSettings.includeLargeStocks}
+              onValueChange={(value) => toggleLargeStocks(value)}
+              trackColor={{ false: '#2a2a4a', true: '#4ade80' }}
+              thumbColor="#fff"
+            />
+          </View>
+        </View>
+      </View>
+
       {/* Scanner Criteria Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Scanner Criteria</Text>
@@ -316,7 +376,11 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={styles.criteriaLabel}>Float</Text>
             </View>
             <View style={styles.criteriaItem}>
-              <Text style={styles.criteriaValue}>$0.50-$50</Text>
+              <Text style={styles.criteriaValue}>
+                {scannerSettings.includePennyStocks ? '$0+' : '$0.50'}
+                -
+                {scannerSettings.includeLargeStocks ? 'Any' : '$50'}
+              </Text>
               <Text style={styles.criteriaLabel}>Price</Text>
             </View>
           </View>
@@ -339,7 +403,11 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={styles.criteriaLabel}>Float</Text>
             </View>
             <View style={styles.criteriaItem}>
-              <Text style={styles.criteriaValue}>$0.50-$50</Text>
+              <Text style={styles.criteriaValue}>
+                {scannerSettings.includePennyStocks ? '$0+' : '$0.50'}
+                -
+                {scannerSettings.includeLargeStocks ? 'Any' : '$50'}
+              </Text>
               <Text style={styles.criteriaLabel}>Price</Text>
             </View>
           </View>
@@ -358,27 +426,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             </View>
             <View style={styles.legendItem}>
               <Text style={styles.legendEmoji}>🔴</Text>
-              <Text style={styles.legendText}>1-3 min</Text>
+              <Text style={styles.legendText}>1-5 min</Text>
             </View>
             <View style={styles.legendItem}>
               <Text style={styles.legendEmoji}>🟠</Text>
-              <Text style={styles.legendText}>3-5 min</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🟡</Text>
               <Text style={styles.legendText}>5-10 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>⚪</Text>
-              <Text style={styles.legendText}>10-20 min</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔵</Text>
-              <Text style={styles.legendText}>20-30 min</Text>
-            </View>
-            <View style={styles.legendItem}>
               <Text style={styles.legendEmoji}>❄️</Text>
-              <Text style={styles.legendText}>30+ min</Text>
+              <Text style={styles.legendText}>10+ min</Text>
             </View>
           </View>
           <Text style={styles.legendNote}>
@@ -618,6 +674,18 @@ const styles = StyleSheet.create({
     color: '#000',
     fontWeight: '600',
     fontSize: 14,
+  },
+  // Universe styles
+  universeNote: {
+    backgroundColor: '#0f0f1a',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 16,
+  },
+  universeNoteText: {
+    fontSize: 12,
+    color: '#666',
+    lineHeight: 18,
   },
   // Criteria styles
   criteriaGrid: {
