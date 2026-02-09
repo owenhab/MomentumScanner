@@ -16,6 +16,7 @@ import { ConvexProvider, ConvexReactClient } from 'convex/react';
 
 import { ScannerProvider, useScanner } from './context/ScannerContext';
 import { useNotifications } from './hooks/useNotifications';
+import ConnectionBanner, { ConvexErrorBoundary } from './components/ConnectionBanner';
 import SetupScreen from './screens/SetupScreen';
 import DashboardScreen from './screens/DashboardScreen';
 import MomentumScreen from './screens/MomentumScreen';
@@ -184,10 +185,12 @@ export default function App() {
 
   return (
     <ConvexProvider client={convex}>
-      <ScannerProvider>
-        <NavigationContainer theme={DarkTheme}>
-          <StatusBar style="light" />
-          <Stack.Navigator
+      <ConvexErrorBoundary>
+        <ScannerProvider>
+          <NavigationContainer theme={DarkTheme}>
+            <StatusBar style="light" />
+            <ConnectionBanner />
+            <Stack.Navigator
             initialRouteName={hasApiKey ? 'MainTabs' : 'Setup'}
             screenOptions={{
               headerStyle: {
@@ -219,9 +222,10 @@ export default function App() {
               component={SettingsScreen}
               options={{ title: 'Settings' }}
             />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </ScannerProvider>
+            </Stack.Navigator>
+          </NavigationContainer>
+        </ScannerProvider>
+      </ConvexErrorBoundary>
     </ConvexProvider>
   );
 }
