@@ -9,6 +9,7 @@
  */
 
 import type * as cleanup from "../cleanup.js";
+import type * as companyProfiles from "../companyProfiles.js";
 import type * as crons from "../crons.js";
 import type * as database from "../database.js";
 import type * as databaseQueries from "../databaseQueries.js";
@@ -36,6 +37,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   cleanup: typeof cleanup;
+  companyProfiles: typeof companyProfiles;
   crons: typeof crons;
   database: typeof database;
   databaseQueries: typeof databaseQueries;

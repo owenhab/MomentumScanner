@@ -182,6 +182,19 @@ export default defineSchema({
     lastUpdated: v.number(),
   }),
 
+  // ============================================
+  // COMPANY PROFILES CACHE
+  // Sector, industry, country — rarely changes, cache indefinitely
+  // ============================================
+  companyProfiles: defineTable({
+    symbol: v.string(),
+    sector: v.string(),
+    industry: v.string(),
+    country: v.string(),
+    fetchedAt: v.number(),
+  })
+    .index("by_symbol", ["symbol"]),
+
   newsCache: defineTable({
     symbol: v.string(),
     articles: v.array(

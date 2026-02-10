@@ -12,6 +12,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
 import NewsModal from '../components/NewsModal';
+import StockDetailModal from '../components/StockDetailModal';
 
 export default function RapidMoverScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -34,6 +35,10 @@ export default function RapidMoverScreen() {
   const [newsModalVisible, setNewsModalVisible] = useState(false);
   const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
 
+  // Stock detail modal state
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+
   const openNewsModal = (symbol: string, name: string) => {
     setSelectedStock({ symbol, name });
     setNewsModalVisible(true);
@@ -42,6 +47,16 @@ export default function RapidMoverScreen() {
   const closeNewsModal = () => {
     setNewsModalVisible(false);
     setSelectedStock(null);
+  };
+
+  const openDetailModal = (symbol: string, name: string, price: number) => {
+    setDetailStock({ symbol, name, price });
+    setDetailModalVisible(true);
+  };
+
+  const closeDetailModal = () => {
+    setDetailModalVisible(false);
+    setDetailStock(null);
   };
 
   // Filter rapid results based on highlight toggle and symbol search
@@ -104,6 +119,10 @@ export default function RapidMoverScreen() {
   };
 
   const renderStockItem = ({ item }: { item: RapidMoverResult }) => (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+    >
     <View style={[
       styles.stockCard,
       item.is_hot && styles.stockCardHot,
@@ -177,13 +196,17 @@ export default function RapidMoverScreen() {
         {item.has_fresh_news && (
           <TouchableOpacity
             style={styles.newsButton}
-            onPress={() => openNewsModal(item.symbol, item.name)}
+            onPress={(e) => {
+              e.stopPropagation?.();
+              openNewsModal(item.symbol, item.name);
+            }}
           >
             <Text style={styles.newsButtonText}>📰 News</Text>
           </TouchableOpacity>
         )}
       </View>
     </View>
+    </TouchableOpacity>
   );
 
   const ListHeader = () => (
@@ -289,6 +312,15 @@ export default function RapidMoverScreen() {
         symbol={selectedStock?.symbol || ''}
         companyName={selectedStock?.name}
         onClose={closeNewsModal}
+      />
+
+      {/* Stock Detail Modal */}
+      <StockDetailModal
+        visible={detailModalVisible}
+        symbol={detailStock?.symbol || ''}
+        companyName={detailStock?.name}
+        currentPrice={detailStock?.price}
+        onClose={closeDetailModal}
       />
     </View>
   );

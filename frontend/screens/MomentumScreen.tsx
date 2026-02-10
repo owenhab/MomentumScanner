@@ -12,6 +12,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult } from '../context/ScannerContext';
 import NewsModal from '../components/NewsModal';
+import StockDetailModal from '../components/StockDetailModal';
 
 export default function MomentumScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -31,6 +32,10 @@ export default function MomentumScreen() {
   const [newsModalVisible, setNewsModalVisible] = useState(false);
   const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
 
+  // Stock detail modal state
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+
   const openNewsModal = (symbol: string, name: string) => {
     setSelectedStock({ symbol, name });
     setNewsModalVisible(true);
@@ -39,6 +44,16 @@ export default function MomentumScreen() {
   const closeNewsModal = () => {
     setNewsModalVisible(false);
     setSelectedStock(null);
+  };
+
+  const openDetailModal = (symbol: string, name: string, price: number) => {
+    setDetailStock({ symbol, name, price });
+    setDetailModalVisible(true);
+  };
+
+  const closeDetailModal = () => {
+    setDetailModalVisible(false);
+    setDetailStock(null);
   };
 
   // Filter momentum results based on highlight toggle
@@ -88,6 +103,10 @@ export default function MomentumScreen() {
   };
 
   const renderStockItem = ({ item }: { item: MomentumResult }) => (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+    >
     <View style={[
       styles.stockCard,
       item.meets_highlight_criteria && styles.stockCardHighlighted
@@ -155,13 +174,17 @@ export default function MomentumScreen() {
         {item.has_fresh_news && (
           <TouchableOpacity
             style={styles.newsButton}
-            onPress={() => openNewsModal(item.symbol, item.name)}
+            onPress={(e) => {
+              e.stopPropagation?.();
+              openNewsModal(item.symbol, item.name);
+            }}
           >
             <Text style={styles.newsButtonText}>📰 News</Text>
           </TouchableOpacity>
         )}
       </View>
     </View>
+    </TouchableOpacity>
   );
 
   const ListHeader = () => (
@@ -245,6 +268,15 @@ export default function MomentumScreen() {
         symbol={selectedStock?.symbol || ''}
         companyName={selectedStock?.name}
         onClose={closeNewsModal}
+      />
+
+      {/* Stock Detail Modal */}
+      <StockDetailModal
+        visible={detailModalVisible}
+        symbol={detailStock?.symbol || ''}
+        companyName={detailStock?.name}
+        currentPrice={detailStock?.price}
+        onClose={closeDetailModal}
       />
     </View>
   );

@@ -20,7 +20,14 @@
       "Bash(npx tsc:*)",
       "Bash(npx -p typescript tsc:*)",
       "Bash(git stash:*)",
-      "WebFetch(domain:twelvedata.com)"
+      "WebFetch(domain:twelvedata.com)",
+      "Bash(xargs cat:*)",
+      "WebFetch(domain:documentation.tradier.com)",
+      "WebFetch(domain:docs.tradier.com)",
+      "WebFetch(domain:site.financialmodelingprep.com)",
+      "WebFetch(domain:www.alphavantage.co)",
+      "WebFetch(domain:finnhub.io)",
+      "WebFetch(domain:www.macroption.com)"
     ]
   }
 }

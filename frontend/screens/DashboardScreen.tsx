@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult, RapidMoverResult } from '../context/ScannerContext';
+import StockDetailModal from '../components/StockDetailModal';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -32,6 +33,20 @@ export default function DashboardScreen() {
 
   // Highlight filter (default OFF = show all gappers)
   const [highlightOnly, setHighlightOnly] = useState(false);
+
+  // Stock detail modal state
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+
+  const openDetailModal = (symbol: string, name: string, price: number) => {
+    setDetailStock({ symbol, name, price });
+    setDetailModalVisible(true);
+  };
+
+  const closeDetailModal = () => {
+    setDetailModalVisible(false);
+    setDetailStock(null);
+  };
 
   const isRefreshing = momentumLoading || rapidLoading;
 
@@ -91,52 +106,62 @@ export default function DashboardScreen() {
 
   // Compact momentum card for split view (with highlight support)
   const renderMomentumItem = ({ item }: { item: MomentumResult }) => (
-    <View style={[
-      styles.splitCard,
-      item.meets_highlight_criteria && styles.splitCardHighlighted
-    ]}>
-      <View style={styles.splitHeader}>
-        <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
-        <Text style={styles.splitSymbol}>{item.symbol}</Text>
-        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
-        {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
-        <View style={styles.splitHeaderSpacer} />
-        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+    >
+      <View style={[
+        styles.splitCard,
+        item.meets_highlight_criteria && styles.splitCardHighlighted
+      ]}>
+        <View style={styles.splitHeader}>
+          <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
+          <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
+          {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+          <View style={styles.splitHeaderSpacer} />
+          <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+        </View>
+        <View style={styles.splitStats}>
+          <Text style={[styles.splitStat, item.gap_percent >= 0 ? styles.positive : styles.negative]}>
+            {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(0)}%
+          </Text>
+          <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
+        </View>
       </View>
-      <View style={styles.splitStats}>
-        <Text style={[styles.splitStat, item.gap_percent >= 0 ? styles.positive : styles.negative]}>
-          {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(0)}%
-        </Text>
-        <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
-      </View>
-    </View>
+    </TouchableOpacity>
   );
 
   // Compact rapid mover card for split view (with highlight support)
   const renderRapidItem = ({ item }: { item: RapidMoverResult }) => (
-    <View style={[
-      styles.splitCard,
-      item.is_hot && styles.splitCardHot,
-      item.meets_highlight_criteria && styles.splitCardHighlighted
-    ]}>
-      <View style={styles.splitHeader}>
-        <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
-        <Text style={styles.splitSymbol}>{item.symbol}</Text>
-        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
-        {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
-        <View style={styles.splitHeaderSpacer} />
-        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+    >
+      <View style={[
+        styles.splitCard,
+        item.is_hot && styles.splitCardHot,
+        item.meets_highlight_criteria && styles.splitCardHighlighted
+      ]}>
+        <View style={styles.splitHeader}>
+          <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
+          <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
+          {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+          <View style={styles.splitHeaderSpacer} />
+          <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+        </View>
+        <View style={styles.splitStats}>
+          <Text style={[
+            styles.splitStat,
+            item.change_2min >= 0 ? styles.positive : styles.negative
+          ]}>
+            {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
+          </Text>
+          <Text style={styles.splitStat}>{formatFloat(item.float_shares)}</Text>
+        </View>
       </View>
-      <View style={styles.splitStats}>
-        <Text style={[
-          styles.splitStat,
-          item.change_2min >= 0 ? styles.positive : styles.negative
-        ]}>
-          {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
-        </Text>
-        <Text style={styles.splitStat}>{formatFloat(item.float_shares)}</Text>
-      </View>
-    </View>
+    </TouchableOpacity>
   );
 
   // Header component for momentum FlatList
@@ -299,6 +324,15 @@ export default function DashboardScreen() {
           🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+
         </Text>
       </View>
+
+      {/* Stock Detail Modal */}
+      <StockDetailModal
+        visible={detailModalVisible}
+        symbol={detailStock?.symbol || ''}
+        companyName={detailStock?.name}
+        currentPrice={detailStock?.price}
+        onClose={closeDetailModal}
+      />
     </View>
   );
 }
