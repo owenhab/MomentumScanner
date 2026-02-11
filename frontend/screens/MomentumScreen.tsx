@@ -5,13 +5,11 @@ import {
   FlatList,
   StyleSheet,
   TouchableOpacity,
-  Linking,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult } from '../context/ScannerContext';
-import NewsModal from '../components/NewsModal';
 import StockDetailModal from '../components/StockDetailModal';
 
 export default function MomentumScreen() {
@@ -28,23 +26,9 @@ export default function MomentumScreen() {
   // Highlight filter (default OFF = show all gappers)
   const [highlightOnly, setHighlightOnly] = useState(false);
 
-  // News modal state
-  const [newsModalVisible, setNewsModalVisible] = useState(false);
-  const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
-
   // Stock detail modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
-
-  const openNewsModal = (symbol: string, name: string) => {
-    setSelectedStock({ symbol, name });
-    setNewsModalVisible(true);
-  };
-
-  const closeNewsModal = () => {
-    setNewsModalVisible(false);
-    setSelectedStock(null);
-  };
 
   const openDetailModal = (symbol: string, name: string, price: number) => {
     setDetailStock({ symbol, name, price });
@@ -81,12 +65,6 @@ export default function MomentumScreen() {
     if (shares === null || shares === undefined) return 'N/A';
     if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
     return `${(shares / 1000).toFixed(0)}K`;
-  };
-
-  const openNewsUrl = (url: string) => {
-    if (url) {
-      Linking.openURL(url);
-    }
   };
 
   const getMarketModeDisplay = () => {
@@ -172,15 +150,9 @@ export default function MomentumScreen() {
           <View style={styles.hotPriceInfo} />
         )}
         {item.has_fresh_news && (
-          <TouchableOpacity
-            style={styles.newsButton}
-            onPress={(e) => {
-              e.stopPropagation?.();
-              openNewsModal(item.symbol, item.name);
-            }}
-          >
-            <Text style={styles.newsButtonText}>📰 News</Text>
-          </TouchableOpacity>
+          <View style={styles.newsIndicator}>
+            <Text style={styles.newsIndicatorText}>📰 News</Text>
+          </View>
         )}
       </View>
     </View>
@@ -260,14 +232,6 @@ export default function MomentumScreen() {
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayMomentumResults.length > 0}
-      />
-
-      {/* News Modal */}
-      <NewsModal
-        visible={newsModalVisible}
-        symbol={selectedStock?.symbol || ''}
-        companyName={selectedStock?.name}
-        onClose={closeNewsModal}
       />
 
       {/* Stock Detail Modal */}
@@ -423,16 +387,16 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#666',
   },
-  newsButton: {
+  newsIndicator: {
     backgroundColor: '#2a2a4a',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 6,
     marginLeft: 10,
   },
-  newsButtonText: {
-    color: '#fff',
-    fontSize: 12,
+  newsIndicatorText: {
+    color: '#888',
+    fontSize: 11,
     fontWeight: '600',
   },
   emptyContainer: {

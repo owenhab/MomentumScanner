@@ -16,6 +16,7 @@ import {
   ActivityIndicator,
   ScrollView,
   Dimensions,
+  Linking,
 } from 'react-native';
 import { useAction } from 'convex/react';
 import { api } from '../../convex/_generated/api';
@@ -44,6 +45,19 @@ type StockDetail = {
   ask: number | null;
   bidSize: number | null;
   askSize: number | null;
+  // Short-sell data
+  easyToBorrow: boolean;
+  shortInterest: number | null;
+  shortPercentOfFloat: number | null;
+  shortRatio: number | null;
+};
+
+type NewsArticle = {
+  headline: string;
+  source: string;
+  time: string;
+  url: string;
+  summary?: string;
 };
 
 type StockDetailModalProps = {
@@ -73,13 +87,17 @@ export default function StockDetailModal({
   const [detail, setDetail] = useState<StockDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [articles, setArticles] = useState<NewsArticle[]>([]);
+  const [newsLoading, setNewsLoading] = useState(false);
 
   const getStockDetail = useAction(api.tradier.getStockDetail);
+  const getNewsAction = useAction(api.news.getForSymbol);
 
   const fetchDetail = useCallback(async () => {
     setLoading(true);
     setError(null);
     setDetail(null);
+    setArticles([]);
 
     try {
       const data = await getStockDetail({ symbol });
@@ -91,11 +109,39 @@ export default function StockDetailModal({
     }
   }, [symbol, getStockDetail]);
 
+  const fetchNews = useCallback(async () => {
+    setNewsLoading(true);
+    try {
+      const data = await getNewsAction({ symbol, maxArticles: 10, lookbackHours: 24 });
+      setArticles(data.articles || []);
+    } catch {
+      // News is non-critical, fail silently
+    } finally {
+      setNewsLoading(false);
+    }
+  }, [symbol, getNewsAction]);
+
   useEffect(() => {
     if (visible && symbol) {
       fetchDetail();
+      fetchNews();
     }
   }, [visible, symbol]);
+
+  const formatTime = (isoTime: string): string => {
+    try {
+      const date = new Date(isoTime);
+      const now = new Date();
+      const diffMs = now.getTime() - date.getTime();
+      const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+      const diffMins = Math.floor(diffMs / (1000 * 60));
+      if (diffMins < 60) return `${diffMins}m ago`;
+      if (diffHours < 24) return `${diffHours}h ago`;
+      return `${Math.floor(diffHours / 24)}d ago`;
+    } catch {
+      return '';
+    }
+  };
 
   const formatNumber = (val: number | null, decimals: number = 2): string => {
     if (val === null || val === undefined) return '--';
@@ -173,6 +219,11 @@ export default function StockDetailModal({
                       <Text style={styles.tagIndustryText}>{detail.industry}</Text>
                     </View>
                   ) : null}
+                  {!detail.easyToBorrow && (detail.shortInterest !== null || detail.shortRatio !== null) ? (
+                    <View style={[styles.tag, styles.tagHTB]}>
+                      <Text style={styles.tagHTBText}>HTB</Text>
+                    </View>
+                  ) : null}
                 </View>
               ) : exchangeName ? (
                 <Text style={styles.exchangeText}>
@@ -213,6 +264,39 @@ export default function StockDetailModal({
                   {isPositive ? '+' : ''}{formatNumber(change)} ({isPositive ? '+' : ''}{formatNumber(changePct)}%)
                 </Text>
               </View>
+
+              {/* News Section */}
+              {newsLoading ? (
+                <View style={styles.newsLoadingRow}>
+                  <ActivityIndicator size="small" color="#4ade80" />
+                  <Text style={styles.newsLoadingText}>Loading news...</Text>
+                </View>
+              ) : articles.length > 0 ? (
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>News ({articles.length})</Text>
+                  {articles.map((article, idx) => (
+                    <TouchableOpacity
+                      key={`${article.url}-${idx}`}
+                      style={styles.articleCard}
+                      onPress={() => article.url && Linking.openURL(article.url)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.articleHeader}>
+                        <Text style={styles.articleSource}>{article.source}</Text>
+                        <Text style={styles.articleTime}>{formatTime(article.time)}</Text>
+                      </View>
+                      <Text style={styles.articleHeadline} numberOfLines={3}>
+                        {article.headline}
+                      </Text>
+                      {article.summary ? (
+                        <Text style={styles.articleSummary} numberOfLines={2}>
+                          {article.summary}
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
 
               {/* Day Stats */}
               <View style={styles.section}>
@@ -282,6 +366,64 @@ export default function StockDetailModal({
                     `$${(detail.ask - detail.bid).toFixed(2)} (${(((detail.ask - detail.bid) / detail.bid) * 100).toFixed(2)}%)`,
                   )
                 ) : null}
+              </View>
+
+              {/* Short Availability */}
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Short Availability</Text>
+                {(() => {
+                  const hasShortData = detail.shortInterest !== null || detail.shortRatio !== null;
+                  const isETB = detail.easyToBorrow;
+                  // Three states: ETB (green), HTB with data (red), No data (gray)
+                  const statusLabel = isETB
+                    ? '✅ Easy to Borrow'
+                    : hasShortData
+                      ? '⚠️ Hard to Borrow'
+                      : '— No Data';
+                  const badgeStyle = isETB
+                    ? styles.borrowBadgeETB
+                    : hasShortData
+                      ? styles.borrowBadgeHTB
+                      : styles.borrowBadgeUnknown;
+                  const textStyle = isETB
+                    ? styles.borrowBadgeTextETB
+                    : hasShortData
+                      ? styles.borrowBadgeTextHTB
+                      : styles.borrowBadgeTextUnknown;
+
+                  return (
+                    <>
+                      <View style={styles.statRow}>
+                        <Text style={styles.statLabel}>Status</Text>
+                        <View style={[styles.borrowBadge, badgeStyle]}>
+                          <Text style={[styles.borrowBadgeText, textStyle]}>
+                            {statusLabel}
+                          </Text>
+                        </View>
+                      </View>
+                      {detail.shortInterest !== null ? (
+                        renderStatRow(
+                          'Short Interest',
+                          formatVolume(detail.shortInterest),
+                        )
+                      ) : null}
+                      {detail.shortPercentOfFloat !== null ? (
+                        renderStatRow(
+                          'Short % of Float',
+                          `${detail.shortPercentOfFloat.toFixed(1)}%`,
+                          detail.shortPercentOfFloat >= 20 ? '#f87171' : detail.shortPercentOfFloat >= 10 ? '#f59e0b' : undefined,
+                        )
+                      ) : null}
+                      {detail.shortRatio !== null ? (
+                        renderStatRow(
+                          'Days to Cover',
+                          detail.shortRatio.toFixed(2),
+                          detail.shortRatio >= 10 ? '#f87171' : detail.shortRatio >= 5 ? '#f59e0b' : undefined,
+                        )
+                      ) : null}
+                    </>
+                  );
+                })()}
               </View>
 
               <View style={{ height: 20 }} />
@@ -364,6 +506,16 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#60a5fa',
     fontWeight: '600',
+  },
+  tagHTB: {
+    backgroundColor: '#2a1a1a',
+    borderWidth: 1,
+    borderColor: '#f87171',
+  },
+  tagHTBText: {
+    fontSize: 10,
+    color: '#f87171',
+    fontWeight: '700',
   },
   closeButton: {
     width: 32,
@@ -462,5 +614,86 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     textAlign: 'center',
     marginTop: 6,
+  },
+  newsLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    marginBottom: 16,
+    gap: 8,
+  },
+  newsLoadingText: {
+    color: '#888',
+    fontSize: 12,
+  },
+  articleCard: {
+    backgroundColor: '#0f0f1a',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#2a2a4a',
+  },
+  articleHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  articleSource: {
+    fontSize: 11,
+    color: '#4ade80',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  articleTime: {
+    fontSize: 11,
+    color: '#666',
+  },
+  articleHeadline: {
+    fontSize: 14,
+    color: '#fff',
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  articleSummary: {
+    fontSize: 12,
+    color: '#888',
+    lineHeight: 18,
+    marginTop: 6,
+  },
+  borrowBadge: {
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  borrowBadgeETB: {
+    backgroundColor: '#1a2a1a',
+    borderWidth: 1,
+    borderColor: '#4ade80',
+  },
+  borrowBadgeHTB: {
+    backgroundColor: '#2a1a1a',
+    borderWidth: 1,
+    borderColor: '#f87171',
+  },
+  borrowBadgeUnknown: {
+    backgroundColor: '#1a1a2e',
+    borderWidth: 1,
+    borderColor: '#555',
+  },
+  borrowBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  borrowBadgeTextETB: {
+    color: '#4ade80',
+  },
+  borrowBadgeTextHTB: {
+    color: '#f87171',
+  },
+  borrowBadgeTextUnknown: {
+    color: '#888',
   },
 });

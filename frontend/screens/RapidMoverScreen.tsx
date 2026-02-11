@@ -11,7 +11,6 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
-import NewsModal from '../components/NewsModal';
 import StockDetailModal from '../components/StockDetailModal';
 
 export default function RapidMoverScreen() {
@@ -31,23 +30,9 @@ export default function RapidMoverScreen() {
   // Symbol search filter
   const [symbolSearch, setSymbolSearch] = useState('');
 
-  // News modal state
-  const [newsModalVisible, setNewsModalVisible] = useState(false);
-  const [selectedStock, setSelectedStock] = useState<{ symbol: string; name: string } | null>(null);
-
   // Stock detail modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
-
-  const openNewsModal = (symbol: string, name: string) => {
-    setSelectedStock({ symbol, name });
-    setNewsModalVisible(true);
-  };
-
-  const closeNewsModal = () => {
-    setNewsModalVisible(false);
-    setSelectedStock(null);
-  };
 
   const openDetailModal = (symbol: string, name: string, price: number) => {
     setDetailStock({ symbol, name, price });
@@ -194,15 +179,9 @@ export default function RapidMoverScreen() {
           <View style={styles.volumeInfo} />
         )}
         {item.has_fresh_news && (
-          <TouchableOpacity
-            style={styles.newsButton}
-            onPress={(e) => {
-              e.stopPropagation?.();
-              openNewsModal(item.symbol, item.name);
-            }}
-          >
-            <Text style={styles.newsButtonText}>📰 News</Text>
-          </TouchableOpacity>
+          <View style={styles.newsIndicator}>
+            <Text style={styles.newsIndicatorText}>📰 News</Text>
+          </View>
         )}
       </View>
     </View>
@@ -304,14 +283,6 @@ export default function RapidMoverScreen() {
         contentContainerStyle={styles.listContent}
         scrollEnabled={displayRapidResults.length > 0}
         keyboardShouldPersistTaps="handled"
-      />
-
-      {/* News Modal */}
-      <NewsModal
-        visible={newsModalVisible}
-        symbol={selectedStock?.symbol || ''}
-        companyName={selectedStock?.name}
-        onClose={closeNewsModal}
       />
 
       {/* Stock Detail Modal */}
@@ -481,16 +452,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#a78bfa',
   },
-  newsButton: {
+  newsIndicator: {
     backgroundColor: '#2a2a4a',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 6,
     marginLeft: 10,
   },
-  newsButtonText: {
-    color: '#fff',
-    fontSize: 12,
+  newsIndicatorText: {
+    color: '#888',
+    fontSize: 11,
     fontWeight: '600',
   },
   positive: {

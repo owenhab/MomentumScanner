@@ -39,6 +39,33 @@ export const getStockUniverse = internalQuery({
   },
 });
 
+/**
+ * Get float shares for a single symbol.
+ */
+export const getStockFloat = internalQuery({
+  args: { symbol: v.string() },
+  handler: async (ctx, args) => {
+    const stock = await ctx.db
+      .query("stocks")
+      .withIndex("by_symbol", (q) => q.eq("symbol", args.symbol))
+      .first();
+    return stock?.floatShares ?? null;
+  },
+});
+
+/**
+ * Get cached short interest data for a single symbol.
+ */
+export const getShortInterestCache = internalQuery({
+  args: { symbol: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("shortInterestCache")
+      .withIndex("by_symbol", (q) => q.eq("symbol", args.symbol))
+      .first();
+  },
+});
+
 // ============================================
 // MUTATIONS
 // ============================================
@@ -118,6 +145,51 @@ export const updateStockPrices = internalMutation({
           patch.avgVolume = update.avgVolume;
         }
         await ctx.db.patch(existing._id, patch);
+      }
+    }
+  },
+});
+
+/**
+ * Upsert a batch of short interest cache entries.
+ */
+export const saveShortInterestBatch = internalMutation({
+  args: {
+    entries: v.array(
+      v.object({
+        symbol: v.string(),
+        easyToBorrow: v.boolean(),
+        shortInterest: v.union(v.number(), v.null()),
+        shortRatio: v.union(v.number(), v.null()),
+        settlementDate: v.optional(v.string()),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    for (const entry of args.entries) {
+      const existing = await ctx.db
+        .query("shortInterestCache")
+        .withIndex("by_symbol", (q) => q.eq("symbol", entry.symbol))
+        .first();
+
+      if (existing) {
+        await ctx.db.patch(existing._id, {
+          easyToBorrow: entry.easyToBorrow,
+          shortInterest: entry.shortInterest,
+          shortRatio: entry.shortRatio,
+          settlementDate: entry.settlementDate,
+          fetchedAt: now,
+        });
+      } else {
+        await ctx.db.insert("shortInterestCache", {
+          symbol: entry.symbol,
+          easyToBorrow: entry.easyToBorrow,
+          shortInterest: entry.shortInterest,
+          shortRatio: entry.shortRatio,
+          settlementDate: entry.settlementDate,
+          fetchedAt: now,
+        });
       }
     }
   },

@@ -183,14 +183,16 @@ export default defineSchema({
   }),
 
   // ============================================
-  // COMPANY PROFILES CACHE
-  // Sector, industry, country — rarely changes, cache indefinitely
+  // SHORT INTEREST CACHE
+  // Refreshed daily at 3 AM CST via cron.
+  // FINRA data updates bimonthly; ETB list updates daily.
   // ============================================
-  companyProfiles: defineTable({
+  shortInterestCache: defineTable({
     symbol: v.string(),
-    sector: v.string(),
-    industry: v.string(),
-    country: v.string(),
+    easyToBorrow: v.boolean(),
+    shortInterest: v.union(v.number(), v.null()),
+    shortRatio: v.union(v.number(), v.null()),
+    settlementDate: v.optional(v.string()),
     fetchedAt: v.number(),
   })
     .index("by_symbol", ["symbol"]),

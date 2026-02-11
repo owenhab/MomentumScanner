@@ -52,6 +52,18 @@ crons.interval(
 );
 
 // ============================================
+// SHORT INTEREST CACHE
+// ============================================
+
+// Weekly short interest refresh: Monday 2:30 AM ET = 7:30 UTC
+// Runs after weekly float+volume refresh (6:00 UTC) so float data is fresh
+crons.cron(
+  "short interest refresh",
+  "30 7 * * 1",
+  internal.shortInterest.refreshShortInterestCache
+);
+
+// ============================================
 // CLEANUP CRONS
 // ============================================
 
