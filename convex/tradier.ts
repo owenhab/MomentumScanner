@@ -218,8 +218,38 @@ export const getStockDetail = action({
     shortInterest: v.union(v.number(), v.null()),
     shortPercentOfFloat: v.union(v.number(), v.null()),
     shortRatio: v.union(v.number(), v.null()),
+    thresholdSecurity: v.boolean(),
   }),
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{
+    symbol: string;
+    description: string;
+    exchange: string;
+    type: string;
+    sector: string;
+    industry: string;
+    country: string;
+    last: number | null;
+    change: number | null;
+    changePercent: number | null;
+    open: number | null;
+    high: number | null;
+    low: number | null;
+    close: number | null;
+    prevClose: number | null;
+    volume: number | null;
+    avgVolume: number | null;
+    week52High: number | null;
+    week52Low: number | null;
+    bid: number | null;
+    ask: number | null;
+    bidSize: number | null;
+    askSize: number | null;
+    easyToBorrow: boolean;
+    shortInterest: number | null;
+    shortPercentOfFloat: number | null;
+    shortRatio: number | null;
+    thresholdSecurity: boolean;
+  }> => {
     const apiKey = process.env.TRADIER_API_KEY;
     if (!apiKey) {
       throw new Error("TRADIER_API_KEY not configured");
@@ -335,6 +365,7 @@ export const getStockDetail = action({
           ? Math.round((shortCache.shortInterest / floatShares) * 10000) / 100
           : null,
       shortRatio: shortCache?.shortRatio ?? null,
+      thresholdSecurity: shortCache?.thresholdSecurity ?? false,
     };
   },
 });

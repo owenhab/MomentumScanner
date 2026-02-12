@@ -184,8 +184,8 @@ export default defineSchema({
 
   // ============================================
   // SHORT INTEREST CACHE
-  // Refreshed daily at 3 AM CST via cron.
-  // FINRA data updates bimonthly; ETB list updates daily.
+  // Refreshed weekly Mon 2:30 AM ET via cron.
+  // FINRA short interest updates bimonthly; ETB/threshold lists update daily.
   // ============================================
   shortInterestCache: defineTable({
     symbol: v.string(),
@@ -193,6 +193,8 @@ export default defineSchema({
     shortInterest: v.union(v.number(), v.null()),
     shortRatio: v.union(v.number(), v.null()),
     settlementDate: v.optional(v.string()),
+    // Reg SHO / Rule 4320 threshold flag — persistent fails-to-deliver
+    thresholdSecurity: v.optional(v.boolean()),
     fetchedAt: v.number(),
   })
     .index("by_symbol", ["symbol"]),

@@ -50,6 +50,7 @@ type StockDetail = {
   shortInterest: number | null;
   shortPercentOfFloat: number | null;
   shortRatio: number | null;
+  thresholdSecurity: boolean;
 };
 
 type NewsArticle = {
@@ -109,6 +110,17 @@ export default function StockDetailModal({
     }
   }, [symbol, getStockDetail]);
 
+  const refreshPriceData = useCallback(async () => {
+    // Silent refresh - only update price data without clearing existing data or showing loading
+    try {
+      const data = await getStockDetail({ symbol });
+      setDetail(data);
+    } catch (err) {
+      // Silently fail on auto-refresh to avoid disrupting the user
+      console.warn('Failed to refresh price data:', err);
+    }
+  }, [symbol, getStockDetail]);
+
   const fetchNews = useCallback(async () => {
     setNewsLoading(true);
     try {
@@ -125,8 +137,16 @@ export default function StockDetailModal({
     if (visible && symbol) {
       fetchDetail();
       fetchNews();
+
+      // Auto-refresh price data every 30 seconds (silently, without loading spinner)
+      const intervalId = setInterval(() => {
+        refreshPriceData();
+      }, 30000);
+
+      // Cleanup interval on unmount or when modal closes
+      return () => clearInterval(intervalId);
     }
-  }, [visible, symbol]);
+  }, [visible, symbol, fetchDetail, fetchNews, refreshPriceData]);
 
   const formatTime = (isoTime: string): string => {
     try {
@@ -219,7 +239,11 @@ export default function StockDetailModal({
                       <Text style={styles.tagIndustryText}>{detail.industry}</Text>
                     </View>
                   ) : null}
-                  {!detail.easyToBorrow && (detail.shortInterest !== null || detail.shortRatio !== null) ? (
+                  {detail.thresholdSecurity ? (
+                    <View style={[styles.tag, styles.tagThreshold]}>
+                      <Text style={styles.tagThresholdText}>THRESHOLD</Text>
+                    </View>
+                  ) : !detail.easyToBorrow && detail.shortPercentOfFloat !== null && detail.shortPercentOfFloat >= 20 ? (
                     <View style={[styles.tag, styles.tagHTB]}>
                       <Text style={styles.tagHTBText}>HTB</Text>
                     </View>
@@ -374,22 +398,35 @@ export default function StockDetailModal({
                 {(() => {
                   const hasShortData = detail.shortInterest !== null || detail.shortRatio !== null;
                   const isETB = detail.easyToBorrow;
-                  // Three states: ETB (green), HTB with data (red), No data (gray)
-                  const statusLabel = isETB
-                    ? '✅ Easy to Borrow'
-                    : hasShortData
-                      ? '⚠️ Hard to Borrow'
-                      : '— No Data';
-                  const badgeStyle = isETB
-                    ? styles.borrowBadgeETB
-                    : hasShortData
-                      ? styles.borrowBadgeHTB
-                      : styles.borrowBadgeUnknown;
-                  const textStyle = isETB
-                    ? styles.borrowBadgeTextETB
-                    : hasShortData
-                      ? styles.borrowBadgeTextHTB
-                      : styles.borrowBadgeTextUnknown;
+                  const isThreshold = detail.thresholdSecurity;
+                  const isHTB = !isETB && detail.shortPercentOfFloat !== null && detail.shortPercentOfFloat >= 20;
+
+                  // Four tiers: Threshold (worst) > HTB (>=20% short/float) > ETB > No Data
+                  let statusLabel: string;
+                  let badgeStyle: any;
+                  let textStyle: any;
+
+                  if (isThreshold) {
+                    statusLabel = '⛔ Threshold Security';
+                    badgeStyle = styles.borrowBadgeThreshold;
+                    textStyle = styles.borrowBadgeTextThreshold;
+                  } else if (isHTB) {
+                    statusLabel = '⚠️ Hard to Borrow';
+                    badgeStyle = styles.borrowBadgeHTB;
+                    textStyle = styles.borrowBadgeTextHTB;
+                  } else if (isETB) {
+                    statusLabel = '✅ Easy to Borrow';
+                    badgeStyle = styles.borrowBadgeETB;
+                    textStyle = styles.borrowBadgeTextETB;
+                  } else if (hasShortData) {
+                    statusLabel = '📊 Check Broker';
+                    badgeStyle = styles.borrowBadgeLocate;
+                    textStyle = styles.borrowBadgeTextLocate;
+                  } else {
+                    statusLabel = '— No Data';
+                    badgeStyle = styles.borrowBadgeUnknown;
+                    textStyle = styles.borrowBadgeTextUnknown;
+                  }
 
                   return (
                     <>
@@ -515,6 +552,16 @@ const styles = StyleSheet.create({
   tagHTBText: {
     fontSize: 10,
     color: '#f87171',
+    fontWeight: '700',
+  },
+  tagThreshold: {
+    backgroundColor: '#2a1a1a',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+  },
+  tagThresholdText: {
+    fontSize: 10,
+    color: '#ef4444',
     fontWeight: '700',
   },
   closeButton: {
@@ -678,6 +725,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#f87171',
   },
+  borrowBadgeThreshold: {
+    backgroundColor: '#2a0a0a',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+  },
+  borrowBadgeLocate: {
+    backgroundColor: '#2a2a1a',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+  },
   borrowBadgeUnknown: {
     backgroundColor: '#1a1a2e',
     borderWidth: 1,
@@ -692,6 +749,12 @@ const styles = StyleSheet.create({
   },
   borrowBadgeTextHTB: {
     color: '#f87171',
+  },
+  borrowBadgeTextThreshold: {
+    color: '#ef4444',
+  },
+  borrowBadgeTextLocate: {
+    color: '#f59e0b',
   },
   borrowBadgeTextUnknown: {
     color: '#888',

@@ -182,6 +182,11 @@ export const runMomentumScan = internalAction({
 
         if (!price || price <= 0) continue;
 
+        // ALWAYS collect for snapshot BEFORE filtering
+        // This ensures we have complete price history for all stocks,
+        // even when they cross in/out of price thresholds
+        snapshotData[symbol] = { p: price };
+
         // PRICE UNIVERSE FILTERING
         // Default range: $0.50 - $50 based on LIVE price.
         // If a $0.40 stock squeezes to $0.60, it enters the default range.
@@ -225,9 +230,6 @@ export const runMomentumScan = internalAction({
           relativeVolume >= rvolThreshold &&
           price >= HIGHLIGHT_MIN_PRICE &&
           price <= HIGHLIGHT_MAX_PRICE;
-
-        // Collect for snapshot
-        snapshotData[symbol] = { p: price };
 
         // Calculate 5-min change from price history
         const symbolHistory = priceHistoryMap[symbol] ?? [];

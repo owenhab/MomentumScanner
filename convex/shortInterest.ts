@@ -13,7 +13,7 @@ async function getFinraToken(): Promise<string | null> {
   if (!clientId || !clientSecret) return null;
 
   try {
-    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+    const credentials = btoa(`${clientId}:${clientSecret}`);
     const response = await fetch(
       "https://ews.fip.finra.org/fip/rest/ews/oauth2/access_token?grant_type=client_credentials",
       {
@@ -179,6 +179,7 @@ export const refreshShortInterestCache = internalAction({
     const settlementDates = getRecentSettlementDates();
     let finraMap = new Map<string, { shortInterest: number; shortRatio: number | null; settlementDate: string }>();
     let activeSettlementDate: string | null = null;
+    const thresholdSet = new Set<string>();
 
     if (token) {
       // Find the most recent settlement date that has data
@@ -222,6 +223,65 @@ export const refreshShortInterestCache = internalAction({
       } else {
         console.log("[ShortInterest] No active settlement date found");
       }
+
+      // ── Step 2b: Fetch FINRA Reg SHO / Rule 4320 threshold list ──
+      try {
+        // Get the most recent trade date with threshold data
+        const partRes = await fetch(
+          "https://api.finra.org/partitions/group/otcMarket/name/thresholdList",
+          {
+            headers: {
+              Accept: "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+
+        let thresholdDate: string | null = null;
+        if (partRes.ok) {
+          const partData = await partRes.json();
+          // Partitions come as { availablePartitions: [{ partitions: ["2026-02-11"] }, ...] }
+          if (partData?.availablePartitions?.length > 0) {
+            thresholdDate = partData.availablePartitions[0].partitions[0];
+          }
+        }
+
+        if (thresholdDate) {
+          const threshRes = await fetch(
+            "https://api.finra.org/data/group/otcMarket/name/thresholdList",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                compareFilters: [
+                  { compareType: "EQUAL", fieldName: "tradeDate", fieldValue: thresholdDate },
+                ],
+                limit: 5000,
+              }),
+              signal: AbortSignal.timeout(15000),
+            }
+          );
+
+          if (threshRes.ok) {
+            const threshData = await threshRes.json();
+            if (Array.isArray(threshData)) {
+              for (const row of threshData) {
+                if (row.issueSymbolIdentifier) {
+                  thresholdSet.add(row.issueSymbolIdentifier);
+                }
+              }
+            }
+          }
+          console.log(`[ShortInterest] Threshold list (${thresholdDate}): ${thresholdSet.size} securities`);
+        }
+      } catch (e: any) {
+        console.log(`[ShortInterest] Threshold list fetch error: ${e.message}`);
+      }
     } else {
       console.log("[ShortInterest] FINRA token failed, skipping short interest");
     }
@@ -232,7 +292,7 @@ export const refreshShortInterestCache = internalAction({
 
     for (let i = 0; i < allSymbols.length; i += SAVE_BATCH_SIZE) {
       const batch = allSymbols.slice(i, i + SAVE_BATCH_SIZE);
-      const entries = batch.map((symbol) => {
+      const entries = batch.map((symbol: string) => {
         const finra = finraMap.get(symbol);
         return {
           symbol,
@@ -240,6 +300,7 @@ export const refreshShortInterestCache = internalAction({
           shortInterest: finra?.shortInterest ?? null,
           shortRatio: finra?.shortRatio ?? null,
           settlementDate: finra?.settlementDate,
+          thresholdSecurity: thresholdSet.has(symbol),
         };
       });
 
@@ -247,8 +308,9 @@ export const refreshShortInterestCache = internalAction({
       savedCount += entries.length;
     }
 
-    const withData = allSymbols.filter((s) => finraMap.has(s)).length;
-    const etbCount = allSymbols.filter((s) => etbSet.has(s)).length;
-    console.log(`[ShortInterest] Cache refreshed: ${savedCount} symbols saved, ${withData} with FINRA data, ${etbCount} on ETB list`);
+    const withData = allSymbols.filter((s: string) => finraMap.has(s)).length;
+    const etbCount = allSymbols.filter((s: string) => etbSet.has(s)).length;
+    const threshCount = allSymbols.filter((s: string) => thresholdSet.has(s)).length;
+    console.log(`[ShortInterest] Cache refreshed: ${savedCount} symbols saved, ${withData} with FINRA data, ${etbCount} on ETB list, ${threshCount} threshold securities`);
   },
 });

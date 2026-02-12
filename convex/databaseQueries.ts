@@ -162,6 +162,7 @@ export const saveShortInterestBatch = internalMutation({
         shortInterest: v.union(v.number(), v.null()),
         shortRatio: v.union(v.number(), v.null()),
         settlementDate: v.optional(v.string()),
+        thresholdSecurity: v.optional(v.boolean()),
       })
     ),
   },
@@ -179,6 +180,7 @@ export const saveShortInterestBatch = internalMutation({
           shortInterest: entry.shortInterest,
           shortRatio: entry.shortRatio,
           settlementDate: entry.settlementDate,
+          thresholdSecurity: entry.thresholdSecurity,
           fetchedAt: now,
         });
       } else {
@@ -188,10 +190,12 @@ export const saveShortInterestBatch = internalMutation({
           shortInterest: entry.shortInterest,
           shortRatio: entry.shortRatio,
           settlementDate: entry.settlementDate,
+          thresholdSecurity: entry.thresholdSecurity,
           fetchedAt: now,
         });
       }
     }
   },
 });
+
 

@@ -6,15 +6,25 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 
+// Price universe thresholds (matching config.ts)
+const PENNY_STOCK_THRESHOLD = 0.5;
+const LARGE_STOCK_THRESHOLD = 50.0;
+
 /**
  * Get current momentum scan results.
  * Replaces GET /scan endpoint.
+ * Filters results based on user's price universe settings.
  */
 export const getResults = query({
   args: {},
   handler: async (ctx) => {
     const results = await ctx.db.query("momentumResults").collect();
     const now = Date.now();
+
+    // Get scanner settings for price universe filtering
+    const settings = await ctx.db.query("scannerSettings").first();
+    const includePennyStocks = settings?.includePennyStocks ?? false;
+    const includeLargeStocks = settings?.includeLargeStocks ?? false;
 
     // Get latest scan state for market mode
     const scanStates = await ctx.db
@@ -36,6 +46,14 @@ export const getResults = query({
       marketMode,
       provenMoversCount: provenMovers.length,
       results: results
+        // Apply price universe filter - only show stocks that match user's settings
+        .filter((r) => {
+          // Filter out penny stocks if disabled
+          if (r.price < PENNY_STOCK_THRESHOLD && !includePennyStocks) return false;
+          // Filter out large cap stocks if disabled
+          if (r.price > LARGE_STOCK_THRESHOLD && !includeLargeStocks) return false;
+          return true;
+        })
         .map((r) => ({
           symbol: r.symbol,
           name: r.name,
