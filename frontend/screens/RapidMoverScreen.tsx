@@ -13,6 +13,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
 import StockDetailModal from '../components/StockDetailModal';
+import { shouldSuppressTap } from '../utils/swipeGuard';
 
 export default function RapidMoverScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -36,6 +37,7 @@ export default function RapidMoverScreen() {
   const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
 
   const openDetailModal = (symbol: string, name: string, price: number) => {
+    if (shouldSuppressTap()) return;
     setDetailStock({ symbol, name, price });
     setDetailModalVisible(true);
   };

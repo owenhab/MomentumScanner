@@ -8,11 +8,11 @@
 import React, { useState, useEffect } from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { StatusBar } from 'expo-status-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SecureStore from 'expo-secure-store';
-import { Text, View, TouchableOpacity } from 'react-native';
+import { Text, View, TouchableOpacity, StyleSheet } from 'react-native';
 import { FontAwesome6 } from '@expo/vector-icons';
 import { ConvexProvider, ConvexReactClient } from 'convex/react';
 
@@ -24,6 +24,7 @@ import DashboardScreen from './screens/DashboardScreen';
 import MomentumScreen from './screens/MomentumScreen';
 import RapidMoverScreen from './screens/RapidMoverScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import { onTouchStart, onTouchMove, onTouchEnd } from './utils/swipeGuard';
 
 // Convex client - connects to deployed backend
 const convex = new ConvexReactClient(
@@ -57,9 +58,20 @@ export type TabParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const Tab = createBottomTabNavigator<TabParamList>();
+const Tab = createMaterialTopTabNavigator<TabParamList>();
 
-// Main tabs navigator with notification wiring
+// Header bar shared across all tabs
+function TabHeader({ title }: { title: string }) {
+  return (
+    <View style={styles.header}>
+      <View style={{ width: 36 }} />
+      <Text style={styles.headerTitle}>{title}</Text>
+      <SettingsButton />
+    </View>
+  );
+}
+
+// Main tabs navigator with notification wiring and swipe support
 function MainTabs() {
   const { setNotificationCallbacks } = useScanner();
   const { notifyNewStock, notifyHotAgain } = useNotifications();
@@ -73,65 +85,85 @@ function MainTabs() {
   }, [setNotificationCallbacks, notifyNewStock, notifyHotAgain]);
 
   return (
-    <Tab.Navigator
-      screenOptions={{
-        tabBarStyle: {
-          backgroundColor: '#1a1a2e',
-          borderTopColor: '#2a2a4a',
-          borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 8,
-          paddingTop: 8,
-        },
-        tabBarActiveTintColor: '#4ade80',
-        tabBarInactiveTintColor: '#666',
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
-        headerStyle: {
-          backgroundColor: '#1a1a2e',
-        },
-        headerTintColor: '#fff',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
-      }}
+    <View
+      style={{ flex: 1, backgroundColor: '#0f0f1a' }}
+      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
+      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
+      onTouchEnd={() => onTouchEnd()}
     >
-      <Tab.Screen
-        name="Dashboard"
-        component={DashboardScreen}
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ focused }) => <FontAwesome6 name="chart-column" size={20} color="#4ade80" style={{ opacity: focused ? 1 : 0.5 }} />,
-          headerRight: () => (
-            <SettingsButton />
-          ),
+      <Tab.Navigator
+        tabBarPosition="bottom"
+        screenOptions={{
+          swipeEnabled: true,
+          lazy: true,
+          tabBarStyle: {
+            backgroundColor: '#1a1a2e',
+            borderTopColor: '#2a2a4a',
+            borderTopWidth: 1,
+            height: 80,
+            paddingBottom: 20,
+            paddingTop: 6,
+          },
+          tabBarActiveTintColor: '#4ade80',
+          tabBarInactiveTintColor: '#666',
+          tabBarLabelStyle: {
+            fontSize: 11,
+            fontWeight: '600',
+            textTransform: 'none',
+          },
+          tabBarIndicatorStyle: {
+            backgroundColor: '#4ade80',
+            height: 2,
+            position: 'absolute',
+            top: 0,
+          },
+          tabBarShowIcon: true,
         }}
-      />
-      <Tab.Screen
-        name="Momentum"
-        component={MomentumScreen}
-        options={{
-          title: 'Momentum',
-          tabBarIcon: ({ focused }) => <FontAwesome6 name="arrow-trend-up" size={20} color="#818CF8" style={{ opacity: focused ? 1 : 0.5 }} />,
-          headerRight: () => (
-            <SettingsButton />
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Rapid"
-        component={RapidMoverScreen}
-        options={{
-          title: 'Rapid',
-          tabBarIcon: ({ focused }) => <FontAwesome6 name="bolt-lightning" size={20} color="#FBBF24" style={{ opacity: focused ? 1 : 0.5 }} />,
-          headerRight: () => (
-            <SettingsButton />
-          ),
-        }}
-      />
-    </Tab.Navigator>
+      >
+        <Tab.Screen
+          name="Dashboard"
+          options={{
+            title: 'Dashboard',
+            tabBarIcon: ({ focused }) => <FontAwesome6 name="chart-column" size={20} color="#4ade80" style={{ opacity: focused ? 1 : 0.5 }} />,
+          }}
+        >
+          {() => (
+            <View style={{ flex: 1 }}>
+              <TabHeader title="Dashboard" />
+              <DashboardScreen />
+            </View>
+          )}
+        </Tab.Screen>
+        <Tab.Screen
+          name="Momentum"
+          options={{
+            title: 'Momentum',
+            tabBarIcon: ({ focused }) => <FontAwesome6 name="arrow-trend-up" size={20} color="#818CF8" style={{ opacity: focused ? 1 : 0.5 }} />,
+          }}
+        >
+          {() => (
+            <View style={{ flex: 1 }}>
+              <TabHeader title="Momentum" />
+              <MomentumScreen />
+            </View>
+          )}
+        </Tab.Screen>
+        <Tab.Screen
+          name="Rapid"
+          options={{
+            title: 'Rapid',
+            tabBarIcon: ({ focused }) => <FontAwesome6 name="bolt-lightning" size={20} color="#FBBF24" style={{ opacity: focused ? 1 : 0.5 }} />,
+          }}
+        >
+          {() => (
+            <View style={{ flex: 1 }}>
+              <TabHeader title="Rapid" />
+              <RapidMoverScreen />
+            </View>
+          )}
+        </Tab.Screen>
+      </Tab.Navigator>
+    </View>
   );
 }
 
@@ -148,6 +180,27 @@ function SettingsButton() {
     </TouchableOpacity>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    backgroundColor: '#1a1a2e',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 50,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2a2a4a',
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    flex: 1,
+  },
+});
 
 export default function App() {
   const [isLoading, setIsLoading] = useState(true);

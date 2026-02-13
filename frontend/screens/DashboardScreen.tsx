@@ -13,6 +13,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult, RapidMoverResult } from '../context/ScannerContext';
 import StockDetailModal from '../components/StockDetailModal';
+import { shouldSuppressTap } from '../utils/swipeGuard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -40,6 +41,7 @@ export default function DashboardScreen() {
   const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
 
   const openDetailModal = (symbol: string, name: string, price: number) => {
+    if (shouldSuppressTap()) return;
     setDetailStock({ symbol, name, price });
     setDetailModalVisible(true);
   };

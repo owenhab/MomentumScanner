@@ -12,6 +12,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult } from '../context/ScannerContext';
 import StockDetailModal from '../components/StockDetailModal';
+import { shouldSuppressTap } from '../utils/swipeGuard';
 
 export default function MomentumScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -32,6 +33,7 @@ export default function MomentumScreen() {
   const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
 
   const openDetailModal = (symbol: string, name: string, price: number) => {
+    if (shouldSuppressTap()) return;
     setDetailStock({ symbol, name, price });
     setDetailModalVisible(true);
   };
