@@ -13,10 +13,11 @@ import {
   Modal,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   ActivityIndicator,
   ScrollView,
-  Dimensions,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
 import { useAction } from 'convex/react';
 import { api } from '../../convex/_generated/api';
@@ -85,6 +86,7 @@ export default function StockDetailModal({
   currentPrice,
   onClose,
 }: StockDetailModalProps) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [detail, setDetail] = useState<StockDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -206,7 +208,8 @@ export default function StockDetailModal({
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={styles.modalContainer}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <View style={[styles.modalContainer, { width: windowWidth * 0.9, maxWidth: 750, maxHeight: windowHeight * 0.85 }]}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -239,13 +242,13 @@ export default function StockDetailModal({
                       <Text style={styles.tagIndustryText}>{detail.industry}</Text>
                     </View>
                   ) : null}
-                  {detail.thresholdSecurity ? (
-                    <View style={[styles.tag, styles.tagThreshold]}>
-                      <Text style={styles.tagThresholdText}>THRESHOLD</Text>
+                  {detail.easyToBorrow ? (
+                    <View style={[styles.tag, styles.tagETB]}>
+                      <Text style={styles.tagETBText}>E</Text>
                     </View>
-                  ) : !detail.easyToBorrow && detail.shortPercentOfFloat !== null && detail.shortPercentOfFloat >= 20 ? (
+                  ) : (detail.thresholdSecurity || (!detail.easyToBorrow && detail.shortPercentOfFloat !== null && detail.shortPercentOfFloat >= 20)) ? (
                     <View style={[styles.tag, styles.tagHTB]}>
-                      <Text style={styles.tagHTBText}>HTB</Text>
+                      <Text style={styles.tagHTBText}>H</Text>
                     </View>
                   ) : null}
                 </View>
@@ -466,13 +469,11 @@ export default function StockDetailModal({
               <View style={{ height: 20 }} />
             </ScrollView>
           ) : null}
-        </View>
+          </View>
       </View>
     </Modal>
   );
 }
-
-const { width, height } = Dimensions.get('window');
 
 const styles = StyleSheet.create({
   overlay: {
@@ -482,8 +483,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalContainer: {
-    width: width * 0.9,
-    maxHeight: height * 0.8,
     backgroundColor: '#1a1a2e',
     borderRadius: 16,
     overflow: 'hidden',
@@ -543,6 +542,16 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#60a5fa',
     fontWeight: '600',
+  },
+  tagETB: {
+    backgroundColor: '#1a2a1a',
+    borderWidth: 1,
+    borderColor: '#4ade80',
+  },
+  tagETBText: {
+    fontSize: 10,
+    color: '#4ade80',
+    fontWeight: '700',
   },
   tagHTB: {
     backgroundColor: '#2a1a1a',

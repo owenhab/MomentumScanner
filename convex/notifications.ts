@@ -60,8 +60,8 @@ export const sendScannerAlert = internalAction({
     if (args.alertType === "new") {
       title =
         args.scanner === "momentum"
-          ? `🚀 ${args.symbol} Hit Momentum Scanner`
-          : `⚡ ${args.symbol} Rapid Mover Detected`;
+          ? `📈 ${args.symbol} Momentum Alert`
+          : `⚡ ${args.symbol} Spiking`;
       body =
         args.scanner === "momentum"
           ? `$${args.price.toFixed(2)} | Gap: ${args.changePercent >= 0 ? "+" : ""}${args.changePercent.toFixed(1)}%`
@@ -70,8 +70,8 @@ export const sendScannerAlert = internalAction({
       // hotAgain
       title =
         args.scanner === "momentum"
-          ? `🔥 ${args.symbol} Hot Again!`
-          : `🔥 ${args.symbol} Surging Again!`;
+          ? `📈 ${args.symbol} Gapping Up!`
+          : `⚡ ${args.symbol} Spiking Again!`;
       body = `$${args.price.toFixed(2)} | +${args.changePercent.toFixed(1)}% surge`;
     }
 

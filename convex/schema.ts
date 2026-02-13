@@ -127,6 +127,7 @@ export default defineSchema({
     lastHotPrice: v.number(),
     lastTriggerTime: v.number(),
     hitCounter: v.number(),
+    lastMinPrice: v.optional(v.number()),
   }).index("by_symbol", ["symbol"]),
 
   // ============================================

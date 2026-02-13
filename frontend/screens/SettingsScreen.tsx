@@ -16,6 +16,7 @@ import {
   Switch,
   Linking,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
@@ -217,7 +218,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         {/* Momentum Scanner Notifications */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>🚀</Text>
+            <FontAwesome6 name="arrow-trend-up" size={18} color="#818CF8" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
 
@@ -259,7 +260,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         {/* Rapid Mover Scanner Notifications */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>⚡</Text>
+            <FontAwesome6 name="bolt-lightning" size={18} color="#FBBF24" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
 
@@ -358,7 +359,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         {/* Momentum Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>🚀</Text>
+            <FontAwesome6 name="arrow-trend-up" size={18} color="#818CF8" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
 
@@ -389,7 +390,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         {/* Rapid Mover Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>⚡</Text>
+            <FontAwesome6 name="bolt-lightning" size={18} color="#FBBF24" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
 
@@ -421,19 +422,19 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         <View style={styles.card}>
           <View style={styles.legendGrid}>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔥</Text>
+              <FontAwesome6 name="fire" size={20} color="#FF2D00" />
               <Text style={styles.legendText}>&lt;1 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔴</Text>
+              <FontAwesome6 name="fire-flame-curved" size={18} color="#FF6B00" />
               <Text style={styles.legendText}>1-5 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🟠</Text>
+              <FontAwesome6 name="fire-flame-simple" size={16} color="#FF9500" />
               <Text style={styles.legendText}>5-10 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>❄️</Text>
+              <FontAwesome6 name="snowflake" size={14} color="#6B7280" />
               <Text style={styles.legendText}>10+ min</Text>
             </View>
           </View>
@@ -719,10 +720,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '50%',
     paddingVertical: 6,
-  },
-  legendEmoji: {
-    fontSize: 16,
-    marginRight: 8,
+    gap: 8,
   },
   legendText: {
     fontSize: 13,

@@ -35,6 +35,7 @@ export const getStockUniverse = internalQuery({
       floatShares: stock.floatShares ?? undefined,
       avgVolume: stock.avgVolume ?? undefined,
       prevClose: stock.prevClose ?? undefined,
+      volumeUpdated: stock.volumeUpdated ?? undefined,
     }));
   },
 });

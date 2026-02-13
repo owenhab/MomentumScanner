@@ -6,6 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
@@ -48,11 +49,11 @@ export default function MomentumScreen() {
   // Count highlighted stocks for display
   const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
 
-  const getHeatEmoji = (seconds: number): string => {
-    if (seconds < 60) return '🔥';
-    if (seconds < 300) return '🔴';
-    if (seconds < 600) return '🟠';
-    return '❄️';
+  const getHeatIcon = (seconds: number) => {
+    if (seconds < 60) return <FontAwesome6 name="fire" size={22} color="#FF2D00" />;
+    if (seconds < 300) return <FontAwesome6 name="fire-flame-curved" size={19} color="#FF6B00" />;
+    if (seconds < 600) return <FontAwesome6 name="fire-flame-simple" size={16} color="#FF9500" />;
+    return <FontAwesome6 name="snowflake" size={14} color="#6B7280" />;
   };
 
   const formatVolume = (vol: number): string => {
@@ -67,16 +68,29 @@ export default function MomentumScreen() {
     return `${(shares / 1000).toFixed(0)}K`;
   };
 
-  const getMarketModeDisplay = () => {
+  const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return '🌅 PRE-MARKET';
+        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
       case 'afterhours':
-        return '🌙 AFTER-HOURS';
+        return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
-        return '☀️ MARKET HOURS';
+        return <FontAwesome6 name="sun" size={10} color="#FBBF24" />;
       default:
-        return '🌠 CLOSED';
+        return <FontAwesome6 name="clock" size={10} color="#6B7280" />;
+    }
+  };
+
+  const getMarketModeLabel = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return 'PRE-MARKET';
+      case 'afterhours':
+        return 'AFTER-HOURS';
+      case 'market':
+        return 'MARKET HOURS';
+      default:
+        return 'CLOSED';
     }
   };
 
@@ -91,7 +105,7 @@ export default function MomentumScreen() {
     ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
-          <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
+          <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
           <View>
             <View style={styles.symbolRow}>
               <Text style={styles.symbol}>{item.symbol}</Text>
@@ -151,7 +165,7 @@ export default function MomentumScreen() {
         )}
         {item.has_fresh_news && (
           <View style={styles.newsIndicator}>
-            <Text style={styles.newsIndicatorText}>📰 News</Text>
+            <Text style={styles.newsIndicatorText}><FontAwesome6 name="newspaper" size={10} color="#60a5fa" /> News</Text>
           </View>
         )}
       </View>
@@ -164,9 +178,9 @@ export default function MomentumScreen() {
       <View style={styles.criteriaBar}>
         <View style={styles.criteriaRow}>
           <Text style={styles.criteriaText}>
-            {highlightOnly
-              ? `${getMarketModeDisplay()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
-              : `${getMarketModeDisplay()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
+            {getMarketIcon()} {highlightOnly
+              ? `${getMarketModeLabel()} • Gap 20%+ • RVol 5x+ • Float <10M • $0.50-$20`
+              : `${getMarketModeLabel()} • All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
             }
           </Text>
           <TouchableOpacity
@@ -185,7 +199,12 @@ export default function MomentumScreen() {
 
       {displayMomentumResults.length > 0 && (
         <View style={styles.legendRow}>
-          <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+</Text>
+          <View style={styles.legendIcons}>
+            <FontAwesome6 name="fire" size={14} color="#FF2D00" /><Text style={styles.legendText}> &lt;1m  </Text>
+            <FontAwesome6 name="fire-flame-curved" size={13} color="#FF6B00" /><Text style={styles.legendText}> 1-5m  </Text>
+            <FontAwesome6 name="fire-flame-simple" size={12} color="#FF9500" /><Text style={styles.legendText}> 5-10m  </Text>
+            <FontAwesome6 name="snowflake" size={11} color="#6B7280" /><Text style={styles.legendText}> 10m+</Text>
+          </View>
         </View>
       )}
 
@@ -317,9 +336,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  heatEmoji: {
-    fontSize: 18,
+  heatIcon: {
+    width: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 10,
+  },
+  legendIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   symbol: {
     fontSize: 18,

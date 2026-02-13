@@ -40,7 +40,10 @@
       "Bash(python3:*)",
       "Bash(npx tsx:*)",
       "Bash(TZ='America/New_York' date:*)",
-      "Bash(npm i:*)"
+      "Bash(npm i:*)",
+      "Bash(start \"\" \"C:\\\\Users\\\\Owen\\\\Desktop\\\\MomentumScannerConvex\\\\icon-preview.html\")",
+      "WebFetch(domain:fontawesome.com)",
+      "Bash(npx expo install:*)"
     ]
   }
 }

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   TextInput,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
@@ -56,28 +57,41 @@ export default function RapidMoverScreen() {
   // Count highlighted stocks for display
   const highlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
 
-  const getMarketModeDisplay = () => {
+  const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return '🌅 PRE-MARKET';
+        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
       case 'afterhours':
-        return '🌙 AFTER-HOURS';
+        return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
-        return '☀️ MARKET HOURS';
+        return <FontAwesome6 name="sun" size={10} color="#FBBF24" />;
       default:
-        return '🌠 CLOSED';
+        return <FontAwesome6 name="clock" size={10} color="#6B7280" />;
     }
   };
 
-  const getHeatEmoji = (item: RapidMoverResult): string => {
-    // If is_hot flag is set, always show fire emoji
-    if (item.is_hot) return '🔥';
-    
+  const getMarketModeLabel = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return 'PRE-MARKET';
+      case 'afterhours':
+        return 'AFTER-HOURS';
+      case 'market':
+        return 'MARKET HOURS';
+      default:
+        return 'CLOSED';
+    }
+  };
+
+  const getHeatIcon = (item: RapidMoverResult) => {
+    // If is_hot flag is set, always show blazing fire
+    if (item.is_hot) return <FontAwesome6 name="fire" size={22} color="#FF2D00" />;
+
     const seconds = item.seconds_on_list;
-    if (seconds < 60) return '🔥';
-    if (seconds < 300) return '🔴';
-    if (seconds < 600) return '🟠';
-    return '❄️';
+    if (seconds < 60) return <FontAwesome6 name="fire" size={22} color="#FF2D00" />;
+    if (seconds < 300) return <FontAwesome6 name="fire-flame-curved" size={19} color="#FF6B00" />;
+    if (seconds < 600) return <FontAwesome6 name="fire-flame-simple" size={16} color="#FF9500" />;
+    return <FontAwesome6 name="snowflake" size={14} color="#6B7280" />;
   };
 
   const formatFloat = (shares: number | null): string => {
@@ -115,7 +129,7 @@ export default function RapidMoverScreen() {
     ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
-          <Text style={styles.heatEmoji}>{getHeatEmoji(item)}</Text>
+          <View style={styles.heatIcon}>{getHeatIcon(item)}</View>
           <View>
             <Text style={[
               styles.symbol,
@@ -180,7 +194,7 @@ export default function RapidMoverScreen() {
         )}
         {item.has_fresh_news && (
           <View style={styles.newsIndicator}>
-            <Text style={styles.newsIndicatorText}>📰 News</Text>
+            <Text style={styles.newsIndicatorText}><FontAwesome6 name="newspaper" size={10} color="#60a5fa" /> News</Text>
           </View>
         )}
       </View>
@@ -193,9 +207,9 @@ export default function RapidMoverScreen() {
       <View style={styles.criteriaBar}>
         <View style={styles.criteriaRow}>
           <Text style={styles.criteriaText}>
-            {highlightOnly
-              ? `${getMarketModeDisplay()} • 7%+ in 2 min • Float <10M • $0.50-$20`
-              : `${getMarketModeDisplay()} • 7%+ in 2 minutes • All floats`
+            {getMarketIcon()} {highlightOnly
+              ? `${getMarketModeLabel()} • 7%+ in 2 min • Float <10M • $0.50-$20`
+              : `${getMarketModeLabel()} • 7%+ in 2 minutes • All floats`
             }
           </Text>
           <TouchableOpacity
@@ -211,7 +225,12 @@ export default function RapidMoverScreen() {
 
       {displayRapidResults.length > 0 && (
         <View style={styles.legendRow}>
-          <Text style={styles.legendText}>🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+</Text>
+          <View style={styles.legendIcons}>
+            <FontAwesome6 name="fire" size={14} color="#FF2D00" /><Text style={styles.legendText}> &lt;1m  </Text>
+            <FontAwesome6 name="fire-flame-curved" size={13} color="#FF6B00" /><Text style={styles.legendText}> 1-5m  </Text>
+            <FontAwesome6 name="fire-flame-simple" size={12} color="#FF9500" /><Text style={styles.legendText}> 5-10m  </Text>
+            <FontAwesome6 name="snowflake" size={11} color="#6B7280" /><Text style={styles.legendText}> 10m+</Text>
+          </View>
         </View>
       )}
 
@@ -225,7 +244,7 @@ export default function RapidMoverScreen() {
 
   const EmptyList = () => (
     <View style={styles.emptyContainer}>
-      <Text style={styles.emptyEmoji}>⚡</Text>
+      <FontAwesome6 name="bolt-lightning" size={48} color="#FBBF24" style={styles.emptyIcon} />
       <Text style={styles.emptyTitle}>{highlightOnly ? 'No Setups' : 'No Rapid Movers'}</Text>
       <Text style={styles.emptyText}>
         {highlightOnly
@@ -379,8 +398,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  heatEmoji: {
-    fontSize: 24,
+  heatIcon: {
+    width: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  legendIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   symbol: {
     fontSize: 18,
@@ -475,8 +500,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 60,
   },
-  emptyEmoji: {
-    fontSize: 48,
+  emptyIcon: {
     marginBottom: 16,
   },
   emptyTitle: {

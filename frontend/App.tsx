@@ -10,8 +10,10 @@ import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SecureStore from 'expo-secure-store';
-import { Text, View } from 'react-native';
+import { Text, View, TouchableOpacity } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import { ConvexProvider, ConvexReactClient } from 'convex/react';
 
 import { ScannerProvider, useScanner } from './context/ScannerContext';
@@ -57,15 +59,6 @@ export type TabParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
 
-// Tab icon component
-function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
-  return (
-    <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.5 }}>
-      {emoji}
-    </Text>
-  );
-}
-
 // Main tabs navigator with notification wiring
 function MainTabs() {
   const { setNotificationCallbacks } = useScanner();
@@ -110,7 +103,7 @@ function MainTabs() {
         component={DashboardScreen}
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} />,
+          tabBarIcon: ({ focused }) => <FontAwesome6 name="chart-column" size={20} color="#4ade80" style={{ opacity: focused ? 1 : 0.5 }} />,
           headerRight: () => (
             <SettingsButton />
           ),
@@ -121,7 +114,7 @@ function MainTabs() {
         component={MomentumScreen}
         options={{
           title: 'Momentum',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🚀" focused={focused} />,
+          tabBarIcon: ({ focused }) => <FontAwesome6 name="arrow-trend-up" size={20} color="#818CF8" style={{ opacity: focused ? 1 : 0.5 }} />,
           headerRight: () => (
             <SettingsButton />
           ),
@@ -132,7 +125,7 @@ function MainTabs() {
         component={RapidMoverScreen}
         options={{
           title: 'Rapid',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="⚡" focused={focused} />,
+          tabBarIcon: ({ focused }) => <FontAwesome6 name="bolt-lightning" size={20} color="#FBBF24" style={{ opacity: focused ? 1 : 0.5 }} />,
           headerRight: () => (
             <SettingsButton />
           ),
@@ -147,12 +140,12 @@ function SettingsButton() {
   const navigation = require('@react-navigation/native').useNavigation();
 
   return (
-    <Text
-      style={{ fontSize: 20, marginRight: 16 }}
+    <TouchableOpacity
+      style={{ marginRight: 16 }}
       onPress={() => navigation.navigate('Settings')}
     >
-      ⚙️
-    </Text>
+      <FontAwesome6 name="gear" size={20} color="#aaa" />
+    </TouchableOpacity>
   );
 }
 
@@ -161,6 +154,9 @@ export default function App() {
   const [hasApiKey, setHasApiKey] = useState(false);
 
   useEffect(() => {
+    // Unlock all orientations at runtime so iOS doesn't snap back to portrait
+    // when a Modal opens (known iOS + React Native behavior on iPhone)
+    ScreenOrientation.unlockAsync();
     checkApiKey();
   }, []);
 

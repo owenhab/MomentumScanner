@@ -23,6 +23,13 @@ export const PENNY_STOCK_THRESHOLD = 0.5;
 export const LARGE_STOCK_THRESHOLD = 50.0;
 
 // ============================================
+// PREVCLOSE STALENESS
+// ============================================
+// Skip stocks whose prevClose hasn't been updated in over 2 days.
+// Stale prevClose values produce bogus gap% and cause phantom scanner hits.
+export const MAX_PREVCLOSE_AGE_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
+
+// ============================================
 // MOMENTUM SCANNER CRITERIA
 // ============================================
 export const MIN_GAP_PERCENT = 20.0;
@@ -52,7 +59,7 @@ export const HIGHLIGHT_MIN_PRICE = 0.5;
 // ============================================
 // HOT RESET / TRACKING
 // ============================================
-export const HOT_RESET_PERCENT = 10.0;
+export const HOT_RESET_PERCENT = 7.0;
 
 // ============================================
 // RAPID MOVER QUALITY FILTERS
@@ -79,7 +86,7 @@ export const SYMBOLS_PER_BATCH = 100;
 // ============================================
 // RAPID MOVER TIMING
 // ============================================
-export const RAPID_RETRIGGER_COOLDOWN_SECONDS = 30;
+export const RAPID_RETRIGGER_COOLDOWN_SECONDS = 0; // no cooldown — re-trigger immediately on 7% moves
 export const RAPID_HOT_FADE_SECONDS = 10;
 
 // ============================================

@@ -24,13 +24,14 @@ import {
   PRICE_HISTORY_MINUTES,
   MIN_2MIN_CHANGE,
   MIN_VOLUME_DELTA,
-  MAX_PRE_SPIKE_RANGE_PCT,
-  RAPID_RETRIGGER_COOLDOWN_SECONDS,
+  // MAX_PRE_SPIKE_RANGE_PCT, // disabled
+  // RAPID_RETRIGGER_COOLDOWN_SECONDS, // disabled — no cooldown
   RAPID_HOT_FADE_SECONDS,
   MIN_PRICE_RANGE_PCT,
   ACTIVITY_WINDOW_SECONDS,
   PENNY_STOCK_THRESHOLD,
   LARGE_STOCK_THRESHOLD,
+  MAX_PREVCLOSE_AGE_MS,
 } from "./lib/config";
 
 // ============================================
@@ -82,9 +83,9 @@ export const runMomentumScan = internalAction({
       }
 
       // Build lookup map in action memory (no field limit here)
-      const universe: Record<string, { name: string; floatShares?: number; avgVolume?: number; prevClose?: number }> = {};
+      const universe: Record<string, { name: string; floatShares?: number; avgVolume?: number; prevClose?: number; volumeUpdated?: number }> = {};
       for (const s of universeArray) {
-        universe[s.symbol] = { name: s.name, floatShares: s.floatShares, avgVolume: s.avgVolume, prevClose: s.prevClose };
+        universe[s.symbol] = { name: s.name, floatShares: s.floatShares, avgVolume: s.avgVolume, prevClose: s.prevClose, volumeUpdated: s.volumeUpdated };
       }
       const symbols = Object.keys(universe);
 
@@ -188,20 +189,35 @@ export const runMomentumScan = internalAction({
         snapshotData[symbol] = { p: price };
 
         // PRICE UNIVERSE FILTERING
-        // Default range: $0.50 - $50 based on LIVE price.
-        // If a $0.40 stock squeezes to $0.60, it enters the default range.
-        // If a $0.60 stock falls to $0.40, it leaves the default range.
-        // Penny/Large toggles expand the range to include those territories.
-        if (price < PENNY_STOCK_THRESHOLD && !includePennyStocks) continue;
-        if (price > LARGE_STOCK_THRESHOLD && !includeLargeStocks) continue;
+        // Check BOTH live price AND prevClose against penny/large thresholds.
+        // A penny stock (prevClose $0.20) that spikes to $0.60 in premarket
+        // should still be considered a penny stock — filtering only on live
+        // price lets it flicker in/out as the price crosses the threshold.
+        const prevClosePrice = stockInfo.prevClose ?? 0;
+        if (!includePennyStocks) {
+          if (price < PENNY_STOCK_THRESHOLD || prevClosePrice < PENNY_STOCK_THRESHOLD) continue;
+        }
+        if (!includeLargeStocks) {
+          if (price > LARGE_STOCK_THRESHOLD || prevClosePrice > LARGE_STOCK_THRESHOLD) continue;
+        }
+
+        // STALENESS CHECK
+        // Skip stocks whose prevClose hasn't been refreshed recently.
+        // A stale prevClose produces bogus gap% and phantom scanner hits.
+        const volumeUpdated = stockInfo.volumeUpdated ?? 0;
+        if (now - volumeUpdated > MAX_PREVCLOSE_AGE_MS) continue;
 
         // GAP CALCULATION
+        // Require a valid prevClose from the database — do NOT fall back to
+        // the Tradier quote's prevclose field, which can be inconsistent for
+        // thinly-traded or recently-listed tickers and causes them to flicker
+        // in and out of the scanner.
         let referencePrice: number;
 
         if (marketMode === "afterhours") {
-          referencePrice = quote.close ?? stockInfo.prevClose ?? quote.prevclose ?? 0;
+          referencePrice = quote.close ?? stockInfo.prevClose ?? 0;
         } else {
-          referencePrice = stockInfo.prevClose ?? quote.prevclose ?? 0;
+          referencePrice = stockInfo.prevClose ?? 0;
         }
 
         if (!referencePrice || referencePrice <= 0) continue;
@@ -446,9 +462,9 @@ export const runRapidScan = internalAction({
       }
 
       // Build lookup map in action memory (no field limit here)
-      const universe: Record<string, { name: string; floatShares?: number; avgVolume?: number; prevClose?: number }> = {};
+      const universe: Record<string, { name: string; floatShares?: number; avgVolume?: number; prevClose?: number; volumeUpdated?: number }> = {};
       for (const s of universeArray) {
-        universe[s.symbol] = { name: s.name, floatShares: s.floatShares, avgVolume: s.avgVolume, prevClose: s.prevClose };
+        universe[s.symbol] = { name: s.name, floatShares: s.floatShares, avgVolume: s.avgVolume, prevClose: s.prevClose, volumeUpdated: s.volumeUpdated };
       }
       const symbols = Object.keys(universe);
 
@@ -458,9 +474,9 @@ export const runRapidScan = internalAction({
       const rapidTrackingArr = await ctx.runQuery(
         internal.scanningQueries.getRapidTracking
       );
-      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number }> = {};
+      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number; lastMinPrice?: number }> = {};
       for (const t of rapidTrackingArr) {
-        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter };
+        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter, lastMinPrice: t.lastMinPrice ?? undefined };
       }
 
       // Get price history for 2-min via compact snapshots
@@ -512,6 +528,7 @@ export const runRapidScan = internalAction({
         lastHotPrice: number;
         lastTriggerTime: number;
         hitCounter: number;
+        lastMinPrice?: number;
       }> = [];
 
       const rapidAlerts: Array<{
@@ -535,9 +552,19 @@ export const runRapidScan = internalAction({
         snapshotData[symbol] = { p: price, v: volume || undefined };
 
         // PRICE UNIVERSE FILTERING (same logic as momentum)
-        // Filter based on live price - stocks crossing thresholds are handled dynamically
-        if (price < PENNY_STOCK_THRESHOLD && !includePennyStocks) continue;
-        if (price > LARGE_STOCK_THRESHOLD && !includeLargeStocks) continue;
+        // Check BOTH live price AND prevClose against penny/large thresholds.
+        const stockInfoCheck = universe[symbol];
+        const prevClosePriceRapid = stockInfoCheck?.prevClose ?? 0;
+        if (!includePennyStocks) {
+          if (price < PENNY_STOCK_THRESHOLD || prevClosePriceRapid < PENNY_STOCK_THRESHOLD) continue;
+        }
+        if (!includeLargeStocks) {
+          if (price > LARGE_STOCK_THRESHOLD || prevClosePriceRapid > LARGE_STOCK_THRESHOLD) continue;
+        }
+
+        // STALENESS CHECK (same logic as momentum)
+        const volumeUpdated = stockInfoCheck?.volumeUpdated ?? 0;
+        if (now - volumeUpdated > MAX_PREVCLOSE_AGE_MS) continue;
 
         // Calculate 2-min change from price history
         const symbolHistory = priceHistoryMap[symbol] ?? [];
@@ -559,33 +586,30 @@ export const runRapidScan = internalAction({
 
         if (Math.abs(change2min) < MIN_2MIN_CHANGE) continue;
 
-        // Check cooldown and re-trigger
+        // Re-trigger check — based on whether this is a NEW move, not lastHotPrice
+        // A "new move" means the 2-min low has changed from what we last triggered on,
+        // OR the price has moved 7%+ above lastHotPrice (continuation leg).
         const tracking = rapidTracking[symbol];
-        let shouldLog = true;
         let isHot = false;
 
         if (tracking) {
-          // Cooldown check
-          const secondsSinceLast =
-            (now - tracking.lastTriggerTime) / 1000;
-          if (secondsSinceLast < RAPID_RETRIGGER_COOLDOWN_SECONDS) {
-            continue;
-          }
-
-          // Re-trigger check
+          const lastMinPriceTracked = tracking.lastMinPrice ?? 0;
           const lastHotPrice = tracking.lastHotPrice;
-          if (lastHotPrice > 0) {
-            const percentGain =
-              ((price - lastHotPrice) / lastHotPrice) * 100;
-            if (percentGain >= HOT_RESET_PERCENT) {
-              isHot = true;
-            } else {
-              shouldLog = false;
-            }
+
+          // Check if this is a new move (different 2-min low base)
+          const minPriceChanged = lastMinPriceTracked > 0 &&
+            Math.abs(minPrice - lastMinPriceTracked) / lastMinPriceTracked > 0.02; // 2% tolerance
+
+          // Check if price made a 7%+ continuation above lastHotPrice
+          const continuationLeg = lastHotPrice > 0 &&
+            ((price - lastHotPrice) / lastHotPrice) * 100 >= HOT_RESET_PERCENT;
+
+          if (minPriceChanged || continuationLeg) {
+            isHot = true;
+          } else {
+            continue; // same move, same base — already logged
           }
         }
-
-        if (!shouldLog) continue;
 
         // Quality filters for new symbols (not re-triggers)
         if (!isHot && !tracking) {
@@ -617,28 +641,9 @@ export const runRapidScan = internalAction({
 
           if (volumeDeltaVal < MIN_VOLUME_DELTA) continue;
 
-          // Pre-spike stability check
-          const stabilityStart = now - 180000;
-          const stabilityEnd = now - 120000;
-          const preSpikeprices = symbolHistory
-            .filter(
-              (e) =>
-                e.recordedAt >= stabilityStart &&
-                e.recordedAt <= stabilityEnd
-            )
-            .map((e) => e.price);
-
-          if (preSpikeprices.length >= 3) {
-            const minP = Math.min(...preSpikeprices);
-            const maxP = Math.max(...preSpikeprices);
-            const avgP =
-              preSpikeprices.reduce((a, b) => a + b, 0) /
-              preSpikeprices.length;
-            if (avgP > 0) {
-              const rangePct = ((maxP - minP) / avgP) * 100;
-              if (rangePct > MAX_PRE_SPIKE_RANGE_PCT) continue;
-            }
-          }
+          // Pre-spike stability check — DISABLED
+          // Was filtering out volatile gappers like MLEC (+31% pre-market)
+          // that had too much price range in the -3min to -2min window.
 
           // Activity filter
           const activityStart = now - ACTIVITY_WINDOW_SECONDS * 1000;
@@ -716,6 +721,7 @@ export const runRapidScan = internalAction({
           lastHotPrice: price,
           lastTriggerTime: now,
           hitCounter,
+          lastMinPrice: minPrice,
         });
 
         // Collect alerts for push notifications

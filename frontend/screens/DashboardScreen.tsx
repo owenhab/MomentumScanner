@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Dimensions,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
@@ -64,11 +65,11 @@ export default function DashboardScreen() {
   const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
   const rapidHighlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
 
-  const getHeatEmoji = (seconds: number): string => {
-    if (seconds < 60) return '🔥';
-    if (seconds < 300) return '🔴';
-    if (seconds < 600) return '🟠';
-    return '❄️';
+  const getHeatIcon = (seconds: number) => {
+    if (seconds < 60) return <FontAwesome6 name="fire" size={16} color="#FF2D00" />;
+    if (seconds < 300) return <FontAwesome6 name="fire-flame-curved" size={14} color="#FF6B00" />;
+    if (seconds < 600) return <FontAwesome6 name="fire-flame-simple" size={12} color="#FF9500" />;
+    return <FontAwesome6 name="snowflake" size={10} color="#6B7280" />;
   };
 
   const formatFloat = (shares: number | null): string => {
@@ -82,16 +83,29 @@ export default function DashboardScreen() {
     return date.toLocaleTimeString();
   };
 
-  const getMarketModeDisplay = () => {
+  const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return '🌅 PRE-MARKET';
+        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
       case 'afterhours':
-        return '🌙 AFTER-HOURS';
+        return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
-        return '☀️ MARKET HOURS';
+        return <FontAwesome6 name="sun" size={10} color="#FBBF24" />;
       default:
-        return '🌠 CLOSED';
+        return <FontAwesome6 name="clock" size={10} color="#6B7280" />;
+    }
+  };
+
+  const getMarketModeLabel = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return 'PRE-MARKET';
+      case 'afterhours':
+        return 'AFTER-HOURS';
+      case 'market':
+        return 'MARKET HOURS';
+      default:
+        return 'CLOSED';
     }
   };
 
@@ -115,9 +129,9 @@ export default function DashboardScreen() {
         item.meets_highlight_criteria && styles.splitCardHighlighted
       ]}>
         <View style={styles.splitHeader}>
-          <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
+          <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
-          {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
+          {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
@@ -144,9 +158,9 @@ export default function DashboardScreen() {
         item.meets_highlight_criteria && styles.splitCardHighlighted
       ]}>
         <View style={styles.splitHeader}>
-          <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
+          <View style={styles.heatIcon}>{item.is_hot ? <FontAwesome6 name="fire" size={16} color="#FF2D00" /> : getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
-          {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
+          {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
@@ -168,7 +182,7 @@ export default function DashboardScreen() {
   const MomentumHeader = () => (
     <View>
       <View style={styles.panelHeader}>
-        <Text style={styles.panelTitle}>🚀 Momentum</Text>
+        <Text style={styles.panelTitle}><FontAwesome6 name="arrow-trend-up" size={14} color="#818CF8" /> Momentum</Text>
         <View style={styles.panelHeaderRight}>
           {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
           <Text style={styles.panelCount}>
@@ -195,7 +209,7 @@ export default function DashboardScreen() {
   const RapidHeader = () => (
     <View>
       <View style={styles.panelHeader}>
-        <Text style={styles.panelTitle}>⚡ Rapid</Text>
+        <Text style={styles.panelTitle}><FontAwesome6 name="bolt-lightning" size={14} color="#FBBF24" /> Rapid</Text>
         <View style={styles.panelHeaderRight}>
           {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
           <Text style={styles.panelCount}>
@@ -242,9 +256,9 @@ export default function DashboardScreen() {
       <View style={styles.header}>
         <View style={styles.marketBadge}>
           <Text style={styles.marketText}>
-            {getMarketModeDisplay()}
+            {getMarketIcon()} {getMarketModeLabel()}
             {' • '}
-            <Text style={styles.refreshInfo}>🚀 15s • ⚡ 5s</Text>
+            <Text style={styles.refreshInfo}><FontAwesome6 name="arrow-trend-up" size={10} color="#818CF8" /> 15s • <FontAwesome6 name="bolt-lightning" size={10} color="#FBBF24" /> 5s</Text>
           </Text>
           {marketMode === 'afterhours' && (
             <Text style={styles.afterhoursNote}>Gap = change from 4PM close</Text>
@@ -258,7 +272,7 @@ export default function DashboardScreen() {
             onPress={() => setShowMomentum(!showMomentum)}
           >
             <Text style={[styles.toggleText, showMomentum && styles.toggleTextActive]}>
-              🚀 ({displayMomentumResults.length})
+              <FontAwesome6 name="arrow-trend-up" size={12} color={showMomentum ? '#818CF8' : '#888'} /> ({displayMomentumResults.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -266,7 +280,7 @@ export default function DashboardScreen() {
             onPress={() => setShowRapid(!showRapid)}
           >
             <Text style={[styles.toggleText, showRapid && styles.toggleTextActive]}>
-              ⚡ ({displayRapidResults.length})
+              <FontAwesome6 name="bolt-lightning" size={12} color={showRapid ? '#FBBF24' : '#888'} /> ({displayRapidResults.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -320,9 +334,12 @@ export default function DashboardScreen() {
 
       {/* Legend */}
       <View style={styles.legend}>
-        <Text style={styles.legendText}>
-          🔥 &lt;1m  🔴 1-5m  🟠 5-10m  ❄️ 10m+
-        </Text>
+        <View style={styles.legendIcons}>
+          <FontAwesome6 name="fire" size={12} color="#FF2D00" /><Text style={styles.legendText}> &lt;1m  </Text>
+          <FontAwesome6 name="fire-flame-curved" size={11} color="#FF6B00" /><Text style={styles.legendText}> 1-5m  </Text>
+          <FontAwesome6 name="fire-flame-simple" size={10} color="#FF9500" /><Text style={styles.legendText}> 5-10m  </Text>
+          <FontAwesome6 name="snowflake" size={9} color="#6B7280" /><Text style={styles.legendText}> 10m+</Text>
+        </View>
       </View>
 
       {/* Stock Detail Modal */}
@@ -485,9 +502,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 4,
   },
-  heatEmoji: {
-    fontSize: 12,
+  heatIcon: {
+    width: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 4,
+  },
+  legendIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   splitSymbol: {
     fontSize: 13,

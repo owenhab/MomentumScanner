@@ -86,6 +86,7 @@ export const getRapidTracking = internalQuery({
       lastHotPrice: t.lastHotPrice,
       lastTriggerTime: t.lastTriggerTime,
       hitCounter: t.hitCounter,
+      lastMinPrice: t.lastMinPrice,
     }));
   },
 });
@@ -147,6 +148,7 @@ export const updateRapidTrackingBatch = internalMutation({
         lastHotPrice: v.number(),
         lastTriggerTime: v.number(),
         hitCounter: v.number(),
+        lastMinPrice: v.optional(v.number()),
       })
     ),
   },
@@ -162,6 +164,7 @@ export const updateRapidTrackingBatch = internalMutation({
           lastHotPrice: update.lastHotPrice,
           lastTriggerTime: update.lastTriggerTime,
           hitCounter: update.hitCounter,
+          lastMinPrice: update.lastMinPrice,
         });
       } else {
         await ctx.db.insert("rapidTracking", update);

@@ -298,8 +298,8 @@ export function useNotifications() {
     if (!isEnabled || !permissionGranted) return;
 
     const title = scanner === 'momentum'
-      ? `🚀 ${symbol} Hit Momentum Scanner`
-      : `⚡ ${symbol} Rapid Mover Detected`;
+      ? `📈 ${symbol} Momentum Alert`
+      : `⚡ ${symbol} Spiking`;
 
     const body = scanner === 'momentum'
       ? `$${price.toFixed(2)} | Gap: ${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(1)}%`
@@ -336,8 +336,8 @@ export function useNotifications() {
     const percentGain = ((price - previousHotPrice) / previousHotPrice) * 100;
 
     const title = scanner === 'momentum'
-      ? `🔥 ${symbol} Hot Again!`
-      : `🔥 ${symbol} Surging Again!`;
+      ? `📈 ${symbol} Gapping Up!`
+      : `⚡ ${symbol} Spiking Again!`;
 
     const body = `$${price.toFixed(2)} | +${percentGain.toFixed(1)}% from $${previousHotPrice.toFixed(2)}`;
 
