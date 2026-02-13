@@ -71,6 +71,49 @@ function TabHeader({ title }: { title: string }) {
   );
 }
 
+// Stable screen wrapper components (avoids re-creation on every render)
+function DashboardTab() {
+  return (
+    <View
+      style={{ flex: 1 }}
+      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
+      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
+      onTouchEnd={() => onTouchEnd()}
+    >
+      <TabHeader title="Dashboard" />
+      <DashboardScreen />
+    </View>
+  );
+}
+
+function MomentumTab() {
+  return (
+    <View
+      style={{ flex: 1 }}
+      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
+      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
+      onTouchEnd={() => onTouchEnd()}
+    >
+      <TabHeader title="Momentum" />
+      <MomentumScreen />
+    </View>
+  );
+}
+
+function RapidTab() {
+  return (
+    <View
+      style={{ flex: 1 }}
+      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
+      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
+      onTouchEnd={() => onTouchEnd()}
+    >
+      <TabHeader title="Rapid" />
+      <RapidMoverScreen />
+    </View>
+  );
+}
+
 // Main tabs navigator with notification wiring and swipe support
 function MainTabs() {
   const { setNotificationCallbacks } = useScanner();
@@ -85,12 +128,7 @@ function MainTabs() {
   }, [setNotificationCallbacks, notifyNewStock, notifyHotAgain]);
 
   return (
-    <View
-      style={{ flex: 1, backgroundColor: '#0f0f1a' }}
-      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
-      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
-      onTouchEnd={() => onTouchEnd()}
-    >
+    <View style={{ flex: 1, backgroundColor: '#0f0f1a' }}>
       <Tab.Navigator
         tabBarPosition="bottom"
         screenOptions={{
@@ -122,46 +160,28 @@ function MainTabs() {
       >
         <Tab.Screen
           name="Dashboard"
+          component={DashboardTab}
           options={{
             title: 'Dashboard',
             tabBarIcon: ({ focused }) => <FontAwesome6 name="chart-column" size={20} color="#4ade80" style={{ opacity: focused ? 1 : 0.5 }} />,
           }}
-        >
-          {() => (
-            <View style={{ flex: 1 }}>
-              <TabHeader title="Dashboard" />
-              <DashboardScreen />
-            </View>
-          )}
-        </Tab.Screen>
+        />
         <Tab.Screen
           name="Momentum"
+          component={MomentumTab}
           options={{
             title: 'Momentum',
             tabBarIcon: ({ focused }) => <FontAwesome6 name="arrow-trend-up" size={20} color="#818CF8" style={{ opacity: focused ? 1 : 0.5 }} />,
           }}
-        >
-          {() => (
-            <View style={{ flex: 1 }}>
-              <TabHeader title="Momentum" />
-              <MomentumScreen />
-            </View>
-          )}
-        </Tab.Screen>
+        />
         <Tab.Screen
           name="Rapid"
+          component={RapidTab}
           options={{
             title: 'Rapid',
             tabBarIcon: ({ focused }) => <FontAwesome6 name="bolt-lightning" size={20} color="#FBBF24" style={{ opacity: focused ? 1 : 0.5 }} />,
           }}
-        >
-          {() => (
-            <View style={{ flex: 1 }}>
-              <TabHeader title="Rapid" />
-              <RapidMoverScreen />
-            </View>
-          )}
-        </Tab.Screen>
+        />
       </Tab.Navigator>
     </View>
   );
