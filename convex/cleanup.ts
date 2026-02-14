@@ -69,14 +69,14 @@ export const priceHistory = internalMutation({
 /**
  * Remove old price snapshots.
  * 5min tracker: keep 6 minutes (momentum scan needs 5min history).
- * 2min tracker: keep 3.5 minutes (rapid scan needs 3min history + buffer).
+ * 2min tracker: keep 4.5 minutes (stability lookback needs -3min data + buffer).
  */
 export const priceSnapshots = internalMutation({
   args: {},
   handler: async (ctx) => {
     const cutoffs = {
       "5min": Date.now() - 6 * 60 * 1000,
-      "2min": Date.now() - 3.5 * 60 * 1000,
+      "2min": Date.now() - 4.5 * 60 * 1000,
     } as const;
 
     for (const tracker of ["5min", "2min"] as const) {

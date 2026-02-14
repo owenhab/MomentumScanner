@@ -51,6 +51,7 @@ export type RapidMoverResult = {
   is_hot: boolean;
   meets_highlight_criteria: boolean;
   has_fresh_news: boolean;
+  trigger_type: "rapid" | "stability";
   is_new?: boolean;
   is_hot_again?: boolean;
 };

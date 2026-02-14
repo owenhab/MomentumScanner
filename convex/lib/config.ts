@@ -40,6 +40,7 @@ export const PRICE_HISTORY_MINUTES = 5;
 // RAPID MOVER SCANNER CRITERIA
 // ============================================
 export const MIN_2MIN_CHANGE = 7.0;
+export const MIN_STABILITY_CHANGE = 5.0; // Stability path: trigger at 5% if stock was calm pre-spike
 export const PRICE_HISTORY_SECONDS = 150; // 2.5 min window
 
 // ============================================

@@ -194,6 +194,11 @@ export default function RapidMoverScreen() {
         ) : (
           <View style={styles.volumeInfo} />
         )}
+        {item.trigger_type === 'stability' && (
+          <View style={styles.stabilityIndicator}>
+            <Text style={styles.stabilityIndicatorText}><FontAwesome6 name="chart-line" size={10} color="#34d399" /> Stability</Text>
+          </View>
+        )}
         {item.has_fresh_news && (
           <View style={styles.newsIndicator}>
             <Text style={styles.newsIndicatorText}><FontAwesome6 name="newspaper" size={10} color="#60a5fa" /> News</Text>
@@ -210,8 +215,8 @@ export default function RapidMoverScreen() {
         <View style={styles.criteriaRow}>
           <Text style={styles.criteriaText}>
             {getMarketIcon()} {highlightOnly
-              ? `${getMarketModeLabel()} • 7%+ in 2 min • Float <10M • $0.50-$20`
-              : `${getMarketModeLabel()} • 7%+ in 2 minutes • All floats`
+              ? `${getMarketModeLabel()} • 5-7%+ in 2 min • Float <10M • $0.50-$20`
+              : `${getMarketModeLabel()} • 5-7%+ in 2 minutes • All floats`
             }
           </Text>
           <TouchableOpacity
@@ -478,6 +483,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#a78bfa',
+  },
+  stabilityIndicator: {
+    backgroundColor: '#1a2e2a',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  stabilityIndicatorText: {
+    color: '#34d399',
+    fontSize: 11,
+    fontWeight: '600',
   },
   newsIndicator: {
     backgroundColor: '#2a2a4a',

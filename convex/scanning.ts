@@ -23,9 +23,10 @@ import {
   HOT_RESET_PERCENT,
   PRICE_HISTORY_MINUTES,
   MIN_2MIN_CHANGE,
+  MIN_STABILITY_CHANGE,
   MIN_VOLUME_DELTA,
-  // MAX_PRE_SPIKE_RANGE_PCT, // disabled
-  // RAPID_RETRIGGER_COOLDOWN_SECONDS, // disabled — no cooldown
+  MAX_PRE_SPIKE_RANGE_PCT,
+  STABILITY_WINDOW_SECONDS,
   RAPID_HOT_FADE_SECONDS,
   MIN_PRICE_RANGE_PCT,
   ACTIVITY_WINDOW_SECONDS,
@@ -521,6 +522,7 @@ export const runRapidScan = internalAction({
         isHot: boolean;
         meetsHighlightCriteria: boolean;
         hasFreshNews: boolean;
+        triggerType: "rapid" | "stability";
       }> = [];
 
       const trackingUpdates: Array<{
@@ -584,7 +586,34 @@ export const runRapidScan = internalAction({
 
         const change2min = ((price - minPrice) / minPrice) * 100;
 
-        if (Math.abs(change2min) < MIN_2MIN_CHANGE) continue;
+        // Dual-path detection gate
+        let triggerType: "rapid" | "stability" | null = null;
+
+        if (Math.abs(change2min) >= MIN_2MIN_CHANGE) {
+          // Rapid path: 7%+ move, no stability check needed
+          triggerType = "rapid";
+        } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
+          // Stability path: 5-7% move — only triggers if stock was calm pre-spike
+          const stabilityStart = now - (STABILITY_WINDOW_SECONDS + 120) * 1000; // -3 minutes
+          const stabilityEnd = now - 120000; // -2 minutes
+          const preSpikePrices = symbolHistory
+            .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
+            .map((e) => e.price);
+
+          if (preSpikePrices.length >= 3) {
+            const minP = Math.min(...preSpikePrices);
+            const maxP = Math.max(...preSpikePrices);
+            const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
+            if (avgP > 0) {
+              const rangePct = ((maxP - minP) / avgP) * 100;
+              if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
+                triggerType = "stability";
+              }
+            }
+          }
+        }
+
+        if (triggerType === null) continue;
 
         // Re-trigger check — based on whether this is a NEW move, not lastHotPrice
         // A "new move" means the 2-min low has changed from what we last triggered on,
@@ -714,6 +743,7 @@ export const runRapidScan = internalAction({
           isHot,
           meetsHighlightCriteria: meetsHighlight,
           hasFreshNews,
+          triggerType,
         });
 
         trackingUpdates.push({

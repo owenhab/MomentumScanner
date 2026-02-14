@@ -66,6 +66,7 @@ export const getResults = query({
           is_hot: isHot,
           meets_highlight_criteria: r.meetsHighlightCriteria,
           has_fresh_news: r.hasFreshNews,
+          trigger_type: r.triggerType ?? "rapid",
         };
       });
 

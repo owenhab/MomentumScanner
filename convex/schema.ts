@@ -71,6 +71,7 @@ export default defineSchema({
     isHot: v.boolean(),
     meetsHighlightCriteria: v.boolean(),
     hasFreshNews: v.boolean(),
+    triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"))),
   })
     .index("by_symbol", ["symbol"])
     .index("by_firstSeen", ["firstSeen"])

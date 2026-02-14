@@ -188,7 +188,7 @@ export const getPriceHistory = internalQuery({
     const cutoff =
       args.tracker === "5min"
         ? Date.now() - 6 * 60 * 1000 // 6 minutes
-        : Date.now() - 3 * 60 * 1000; // 3 minutes
+        : Date.now() - 4 * 60 * 1000; // 4 minutes (stability lookback needs -3min data + buffer)
 
     const entries = await ctx.db
       .query("priceHistory")
@@ -279,7 +279,7 @@ export const getPriceSnapshots = internalQuery({
     const cutoff =
       args.tracker === "5min"
         ? Date.now() - 6 * 60 * 1000
-        : Date.now() - 3 * 60 * 1000;
+        : Date.now() - 4 * 60 * 1000; // 4 minutes (stability lookback needs -3min data + buffer)
 
     // Query lightweight meta table first (no large data blobs loaded)
     const metas = await ctx.db
@@ -437,6 +437,7 @@ export const writeRapidHits = internalMutation({
         isHot: v.boolean(),
         meetsHighlightCriteria: v.boolean(),
         hasFreshNews: v.boolean(),
+        triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"))),
       })
     ),
   },
