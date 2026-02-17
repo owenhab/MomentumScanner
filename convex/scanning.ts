@@ -36,7 +36,6 @@ import {
   MAX_PREVCLOSE_AGE_MS,
   MAX_CANDLE_CHANGE_PCT,
   MAX_CANDLE_OUTLIERS,
-  RETRIGGER_COOLDOWN_SECONDS,
   MIN_PULLBACK_PCT,
   RETRIGGER_MOVE_PCT,
 } from "./lib/config";
@@ -651,28 +650,22 @@ export const runRapidScan = internalAction({
           const lastHotPrice = tracking.lastHotPrice;
           const consolidationLow = tracking.consolidationLow ?? lastHotPrice;
           const peakSinceTrigger = tracking.peakSinceTrigger ?? lastHotPrice;
-          const lastTriggerTime = tracking.lastTriggerTime;
 
           // PATH A: Continuation leg — price is 7%+ above last trigger price.
           // Handles parabolic moves that never pull back.
           const continuationLeg = lastHotPrice > 0 &&
             ((price - lastHotPrice) / lastHotPrice) * 100 >= HOT_RESET_PERCENT;
 
-          // PATH B: New move from consolidation.
-          // 1. Cooldown elapsed (prevent rapid-fire noise)
-          // 2. Genuine pullback occurred (peak > consolidationLow by MIN_PULLBACK_PCT)
-          // 3. Price is now RETRIGGER_MOVE_PCT above the consolidation low
-          const cooldownElapsed =
-            (now - lastTriggerTime) / 1000 >= RETRIGGER_COOLDOWN_SECONDS;
-
+          // PATH B: New move from consolidation (no cooldown).
+          // 1. Genuine pullback occurred (peak > consolidationLow by MIN_PULLBACK_PCT)
+          // 2. Price is now RETRIGGER_MOVE_PCT above the consolidation low
           const hadPullback = peakSinceTrigger > 0 && consolidationLow > 0 &&
             ((peakSinceTrigger - consolidationLow) / consolidationLow) * 100 >= MIN_PULLBACK_PCT;
 
           const newMoveFromConsolidation = consolidationLow > 0 &&
             ((price - consolidationLow) / consolidationLow) * 100 >= RETRIGGER_MOVE_PCT;
 
-          const consolidationRetrigger =
-            cooldownElapsed && hadPullback && newMoveFromConsolidation;
+          const consolidationRetrigger = hadPullback && newMoveFromConsolidation;
 
           if (continuationLeg || consolidationRetrigger) {
             isHot = true;

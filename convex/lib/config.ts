@@ -65,7 +65,6 @@ export const HOT_RESET_PERCENT = 7.0;
 // ============================================
 // RE-TRIGGER (CONSOLIDATION-ANCHORED)
 // ============================================
-export const RETRIGGER_COOLDOWN_SECONDS = 30; // Min seconds after trigger before re-trigger allowed
 export const MIN_PULLBACK_PCT = 3.0;          // Peak-to-low drop required to confirm genuine pullback
 export const RETRIGGER_MOVE_PCT = 7.0;        // Move % from consolidation low to re-trigger
 
