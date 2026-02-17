@@ -86,7 +86,9 @@ export const getRapidTracking = internalQuery({
       lastHotPrice: t.lastHotPrice,
       lastTriggerTime: t.lastTriggerTime,
       hitCounter: t.hitCounter,
-      lastMinPrice: t.lastMinPrice,
+      consolidationLow: t.consolidationLow,
+      peakSinceTrigger: t.peakSinceTrigger,
+      consolidationLockedAt: t.consolidationLockedAt,
     }));
   },
 });
@@ -148,7 +150,9 @@ export const updateRapidTrackingBatch = internalMutation({
         lastHotPrice: v.number(),
         lastTriggerTime: v.number(),
         hitCounter: v.number(),
-        lastMinPrice: v.optional(v.number()),
+        consolidationLow: v.optional(v.number()),
+        peakSinceTrigger: v.optional(v.number()),
+        consolidationLockedAt: v.optional(v.number()),
       })
     ),
   },
@@ -164,10 +168,41 @@ export const updateRapidTrackingBatch = internalMutation({
           lastHotPrice: update.lastHotPrice,
           lastTriggerTime: update.lastTriggerTime,
           hitCounter: update.hitCounter,
-          lastMinPrice: update.lastMinPrice,
+          consolidationLow: update.consolidationLow,
+          peakSinceTrigger: update.peakSinceTrigger,
+          consolidationLockedAt: update.consolidationLockedAt,
         });
       } else {
         await ctx.db.insert("rapidTracking", update);
+      }
+    }
+  },
+});
+
+export const updateRapidConsolidationBatch = internalMutation({
+  args: {
+    updates: v.array(
+      v.object({
+        symbol: v.string(),
+        consolidationLow: v.number(),
+        peakSinceTrigger: v.number(),
+        consolidationLockedAt: v.number(),
+      })
+    ),
+  },
+  handler: async (ctx, args) => {
+    for (const update of args.updates) {
+      const existing = await ctx.db
+        .query("rapidTracking")
+        .withIndex("by_symbol", (q) => q.eq("symbol", update.symbol))
+        .unique();
+
+      if (existing) {
+        await ctx.db.patch(existing._id, {
+          consolidationLow: update.consolidationLow,
+          peakSinceTrigger: update.peakSinceTrigger,
+          consolidationLockedAt: update.consolidationLockedAt,
+        });
       }
     }
   },

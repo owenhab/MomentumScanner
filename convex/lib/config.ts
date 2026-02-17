@@ -63,15 +63,24 @@ export const HIGHLIGHT_MIN_PRICE = 0.5;
 export const HOT_RESET_PERCENT = 7.0;
 
 // ============================================
+// RE-TRIGGER (CONSOLIDATION-ANCHORED)
+// ============================================
+export const RETRIGGER_COOLDOWN_SECONDS = 30; // Min seconds after trigger before re-trigger allowed
+export const MIN_PULLBACK_PCT = 3.0;          // Peak-to-low drop required to confirm genuine pullback
+export const RETRIGGER_MOVE_PCT = 7.0;        // Move % from consolidation low to re-trigger
+
+// ============================================
 // RAPID MOVER QUALITY FILTERS
 // ============================================
 export const MIN_VOLUME_DELTA = 5000;
 export const STABILITY_WINDOW_SECONDS = 60;
 export const STABILITY_SPIKE_BUFFER_SECONDS = 15; // Exclude last 15s from stability check (spike zone)
-export const MAX_PRE_SPIKE_RANGE_PCT = 5.0;
+export const MAX_PRE_SPIKE_RANGE_PCT = 3.0;
+export const MAX_CANDLE_CHANGE_PCT = 3.0; // Max allowed % change between consecutive snapshots in stability window
+export const MAX_CANDLE_OUTLIERS = 1; // Allow up to 1 candle to exceed MAX_CANDLE_CHANGE_PCT
 export const VOLUME_HISTORY_SECONDS = 180;
 export const ACTIVITY_WINDOW_SECONDS = 10;
-export const MIN_PRICE_RANGE_PCT = 1.0;
+export const MIN_PRICE_RANGE_PCT = 2.0;
 
 // ============================================
 // PROVEN MOVERS
@@ -88,7 +97,6 @@ export const SYMBOLS_PER_BATCH = 100;
 // ============================================
 // RAPID MOVER TIMING
 // ============================================
-export const RAPID_RETRIGGER_COOLDOWN_SECONDS = 0; // no cooldown — re-trigger immediately on 7% moves
 export const RAPID_HOT_FADE_SECONDS = 10;
 
 // ============================================

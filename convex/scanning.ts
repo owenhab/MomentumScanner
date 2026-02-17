@@ -34,6 +34,11 @@ import {
   PENNY_STOCK_THRESHOLD,
   LARGE_STOCK_THRESHOLD,
   MAX_PREVCLOSE_AGE_MS,
+  MAX_CANDLE_CHANGE_PCT,
+  MAX_CANDLE_OUTLIERS,
+  RETRIGGER_COOLDOWN_SECONDS,
+  MIN_PULLBACK_PCT,
+  RETRIGGER_MOVE_PCT,
 } from "./lib/config";
 
 // ============================================
@@ -474,9 +479,9 @@ export const runRapidScan = internalAction({
       const rapidTrackingArr = await ctx.runQuery(
         internal.scanningQueries.getRapidTracking
       );
-      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number; lastMinPrice?: number }> = {};
+      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number; consolidationLow?: number; peakSinceTrigger?: number; consolidationLockedAt?: number }> = {};
       for (const t of rapidTrackingArr) {
-        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter, lastMinPrice: t.lastMinPrice ?? undefined };
+        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter, consolidationLow: t.consolidationLow ?? undefined, peakSinceTrigger: t.peakSinceTrigger ?? undefined, consolidationLockedAt: t.consolidationLockedAt ?? undefined };
       }
 
       // Get price history for 2-min via compact snapshots
@@ -529,7 +534,9 @@ export const runRapidScan = internalAction({
         lastHotPrice: number;
         lastTriggerTime: number;
         hitCounter: number;
-        lastMinPrice?: number;
+        consolidationLow?: number;
+        peakSinceTrigger?: number;
+        consolidationLockedAt?: number;
       }> = [];
 
       const rapidAlerts: Array<{
@@ -585,96 +592,125 @@ export const runRapidScan = internalAction({
         const change2min = ((price - minPrice) / minPrice) * 100;
 
         // Dual-path detection gate
-        // NOTE: Stability path disabled — was producing false positives on volatile stocks (e.g. GVH).
-        // The stability window needs redesign before re-enabling.
+        // Rapid path: 7%+ move (no pre-spike check needed)
+        // Stability path: 5-7% move with dual-filter — overall range ≤ 3% AND candle-to-candle flatness
         let triggerType: "rapid" | "stability" | null = null;
 
         if (Math.abs(change2min) >= MIN_2MIN_CHANGE) {
           // Rapid path: 7%+ move
           triggerType = "rapid";
+        } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
+          // Stability path: 5-7% move — only triggers if stock was calm right up to the spike
+          const stabilityStart = now - 120000; // -2 minutes (same window as change2min)
+          const stabilityEnd = now - STABILITY_SPIKE_BUFFER_SECONDS * 1000; // -15s (exclude the spike itself)
+          const preSpikeEntries = symbolHistory
+            .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
+            .sort((a, b) => a.recordedAt - b.recordedAt);
+          const preSpikePrices = preSpikeEntries.map((e) => e.price);
+
+          if (preSpikePrices.length >= 3) {
+            const minP = Math.min(...preSpikePrices);
+            const maxP = Math.max(...preSpikePrices);
+            const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
+            if (avgP > 0) {
+              const rangePct = ((maxP - minP) / avgP) * 100;
+
+              // CHECK 1: Overall range must be ≤ MAX_PRE_SPIKE_RANGE_PCT (3%)
+              if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
+                // CHECK 2: Candle-to-candle flatness — each consecutive snapshot
+                // change must be small, allowing up to MAX_CANDLE_OUTLIERS exceptions
+                let outlierCount = 0;
+                for (let i = 1; i < preSpikePrices.length; i++) {
+                  const prev = preSpikePrices[i - 1];
+                  if (prev > 0) {
+                    const candleChange = Math.abs((preSpikePrices[i] - prev) / prev) * 100;
+                    if (candleChange > MAX_CANDLE_CHANGE_PCT) {
+                      outlierCount++;
+                    }
+                  }
+                }
+
+                if (outlierCount <= MAX_CANDLE_OUTLIERS) {
+                  triggerType = "stability";
+                }
+              }
+            }
+          }
         }
-        // } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
-        //   // Stability path: 5-7% move — only triggers if stock was calm right up to the spike
-        //   const stabilityStart = now - 120000; // -2 minutes (same window as change2min)
-        //   const stabilityEnd = now - STABILITY_SPIKE_BUFFER_SECONDS * 1000; // -15s (exclude the spike itself)
-        //   const preSpikePrices = symbolHistory
-        //     .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
-        //     .map((e) => e.price);
-        //
-        //   if (preSpikePrices.length >= 3) {
-        //     const minP = Math.min(...preSpikePrices);
-        //     const maxP = Math.max(...preSpikePrices);
-        //     const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
-        //     if (avgP > 0) {
-        //       const rangePct = ((maxP - minP) / avgP) * 100;
-        //       if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
-        //         triggerType = "stability";
-        //       }
-        //     }
-        //   }
-        // }
 
         if (triggerType === null) continue;
 
-        // Re-trigger check — based on whether this is a NEW move, not lastHotPrice
-        // A "new move" means the 2-min low has changed from what we last triggered on,
-        // OR the price has moved 7%+ above lastHotPrice (continuation leg).
+        // Re-trigger check — consolidation-anchored two-path system.
+        // Path A: Continuation leg — price is 7%+ above lastHotPrice (parabolic moves).
+        // Path B: New move from consolidation — stock pulled back ≥3% from peak,
+        //         then made a 7%+ move from the consolidation low.
         const tracking = rapidTracking[symbol];
         let isHot = false;
 
         if (tracking) {
-          const lastMinPriceTracked = tracking.lastMinPrice ?? 0;
           const lastHotPrice = tracking.lastHotPrice;
+          const consolidationLow = tracking.consolidationLow ?? lastHotPrice;
+          const peakSinceTrigger = tracking.peakSinceTrigger ?? lastHotPrice;
+          const lastTriggerTime = tracking.lastTriggerTime;
 
-          // Check if this is a new move (different 2-min low base)
-          const minPriceChanged = lastMinPriceTracked > 0 &&
-            Math.abs(minPrice - lastMinPriceTracked) / lastMinPriceTracked > 0.02; // 2% tolerance
-
-          // Check if price made a 7%+ continuation above lastHotPrice
+          // PATH A: Continuation leg — price is 7%+ above last trigger price.
+          // Handles parabolic moves that never pull back.
           const continuationLeg = lastHotPrice > 0 &&
             ((price - lastHotPrice) / lastHotPrice) * 100 >= HOT_RESET_PERCENT;
 
-          if (minPriceChanged || continuationLeg) {
+          // PATH B: New move from consolidation.
+          // 1. Cooldown elapsed (prevent rapid-fire noise)
+          // 2. Genuine pullback occurred (peak > consolidationLow by MIN_PULLBACK_PCT)
+          // 3. Price is now RETRIGGER_MOVE_PCT above the consolidation low
+          const cooldownElapsed =
+            (now - lastTriggerTime) / 1000 >= RETRIGGER_COOLDOWN_SECONDS;
+
+          const hadPullback = peakSinceTrigger > 0 && consolidationLow > 0 &&
+            ((peakSinceTrigger - consolidationLow) / consolidationLow) * 100 >= MIN_PULLBACK_PCT;
+
+          const newMoveFromConsolidation = consolidationLow > 0 &&
+            ((price - consolidationLow) / consolidationLow) * 100 >= RETRIGGER_MOVE_PCT;
+
+          const consolidationRetrigger =
+            cooldownElapsed && hadPullback && newMoveFromConsolidation;
+
+          if (continuationLeg || consolidationRetrigger) {
             isHot = true;
           } else {
-            continue; // same move, same base — already logged
+            continue; // not a new move — already logged or still consolidating
           }
         }
 
-        // Quality filters for new symbols (not re-triggers)
-        if (!isHot && !tracking) {
-          // Volume delta
-          const volumeHistory = symbolHistory
-            .filter((e) => e.volume !== undefined)
-            .sort((a, b) => a.recordedAt - b.recordedAt);
+        // Volume delta check — applies to ALL hits (new and re-triggers)
+        const volumeHistory = symbolHistory
+          .filter((e) => e.volume !== undefined)
+          .sort((a, b) => a.recordedAt - b.recordedAt);
 
-          let volumeDeltaVal = 0;
-          if (volumeHistory.length >= 2) {
-            const currentVol =
-              volumeHistory[volumeHistory.length - 1].volume ?? 0;
-            const targetTime = now - 120000;
-            let oldVol = 0;
-            let bestDiff = Infinity;
+        let volumeDeltaVal = 0;
+        if (volumeHistory.length >= 2) {
+          const currentVol =
+            volumeHistory[volumeHistory.length - 1].volume ?? 0;
+          const targetTime = now - 120000;
+          let oldVol = 0;
+          let bestDiff = Infinity;
 
-            for (const entry of volumeHistory) {
-              const diff = Math.abs(entry.recordedAt - targetTime);
-              if (diff < bestDiff) {
-                bestDiff = diff;
-                oldVol = entry.volume ?? 0;
-              }
-            }
-
-            if (bestDiff < 45000) {
-              volumeDeltaVal = currentVol - oldVol;
+          for (const entry of volumeHistory) {
+            const diff = Math.abs(entry.recordedAt - targetTime);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              oldVol = entry.volume ?? 0;
             }
           }
 
-          if (volumeDeltaVal < MIN_VOLUME_DELTA) continue;
+          if (bestDiff < 45000) {
+            volumeDeltaVal = currentVol - oldVol;
+          }
+        }
 
-          // Pre-spike stability check — DISABLED
-          // Was filtering out volatile gappers like MLEC (+31% pre-market)
-          // that had too much price range in the -3min to -2min window.
+        if (volumeDeltaVal < MIN_VOLUME_DELTA) continue;
 
+        // Additional quality filters for new symbols only (not re-triggers)
+        if (!isHot && !tracking) {
           // Activity filter
           const activityStart = now - ACTIVITY_WINDOW_SECONDS * 1000;
           const recentPrices = symbolHistory
@@ -706,28 +742,8 @@ export const runRapidScan = internalAction({
 
         const hasFreshNews = newsStatus[symbol] ?? false;
 
-        // Calculate volume delta for hit record
-        const volumeHistoryFull = symbolHistory
-          .filter((e) => e.volume !== undefined)
-          .sort((a, b) => a.recordedAt - b.recordedAt);
-        let volumeDelta: number | undefined;
-        if (volumeHistoryFull.length >= 2) {
-          const currentVol =
-            volumeHistoryFull[volumeHistoryFull.length - 1].volume ?? 0;
-          const targetTime = now - 120000;
-          let oldVol = 0;
-          let bestDiff = Infinity;
-          for (const entry of volumeHistoryFull) {
-            const diff = Math.abs(entry.recordedAt - targetTime);
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              oldVol = entry.volume ?? 0;
-            }
-          }
-          if (bestDiff < 45000) {
-            volumeDelta = currentVol - oldVol;
-          }
-        }
+        // Volume delta for hit record — reuse the value already computed above
+        const volumeDelta: number | undefined = volumeDeltaVal > 0 ? volumeDeltaVal : undefined;
 
         const hitCounter = (tracking?.hitCounter ?? 0) + 1;
         const hitId = `${symbol}_${hitCounter}`;
@@ -753,7 +769,10 @@ export const runRapidScan = internalAction({
           lastHotPrice: price,
           lastTriggerTime: now,
           hitCounter,
-          lastMinPrice: minPrice,
+          // Reset consolidation state — fresh baseline from trigger price
+          consolidationLow: price,
+          peakSinceTrigger: price,
+          consolidationLockedAt: now,
         });
 
         // Collect alerts for push notifications
@@ -778,6 +797,48 @@ export const runRapidScan = internalAction({
       if (trackingUpdates.length > 0) {
         await ctx.runMutation(internal.scanningQueries.updateRapidTrackingBatch, {
           updates: trackingUpdates,
+        });
+      }
+
+      // Passive consolidation updates — track consolidationLow and peakSinceTrigger
+      // for all previously-triggered symbols that did NOT re-trigger this cycle.
+      const triggeredThisCycle = new Set(trackingUpdates.map((u) => u.symbol));
+      const passiveUpdates: Array<{
+        symbol: string;
+        consolidationLow: number;
+        peakSinceTrigger: number;
+        consolidationLockedAt: number;
+      }> = [];
+
+      for (const symbol of Object.keys(rapidTracking)) {
+        if (triggeredThisCycle.has(symbol)) continue;
+
+        const quote = allQuotes[symbol];
+        if (!quote?.price || quote.price <= 0) continue;
+
+        const track = rapidTracking[symbol];
+        const currentPrice = quote.price;
+        const prevLow = track.consolidationLow ?? track.lastHotPrice;
+        const prevPeak = track.peakSinceTrigger ?? track.lastHotPrice;
+        const prevLockedAt = track.consolidationLockedAt ?? track.lastTriggerTime;
+
+        const newLow = Math.min(prevLow, currentPrice);
+        const newPeak = Math.max(prevPeak, currentPrice);
+
+        // Only write if something changed (avoid unnecessary DB writes)
+        if (newLow !== prevLow || newPeak !== prevPeak) {
+          passiveUpdates.push({
+            symbol,
+            consolidationLow: newLow,
+            peakSinceTrigger: newPeak,
+            consolidationLockedAt: newLow < prevLow ? now : prevLockedAt,
+          });
+        }
+      }
+
+      if (passiveUpdates.length > 0) {
+        await ctx.runMutation(internal.scanningQueries.updateRapidConsolidationBatch, {
+          updates: passiveUpdates,
         });
       }
 

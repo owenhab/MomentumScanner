@@ -128,7 +128,10 @@ export default defineSchema({
     lastHotPrice: v.number(),
     lastTriggerTime: v.number(),
     hitCounter: v.number(),
-    lastMinPrice: v.optional(v.number()),
+    lastMinPrice: v.optional(v.number()), // DEPRECATED — kept for backward compat during migration
+    consolidationLow: v.optional(v.number()),    // Lowest price since last trigger
+    peakSinceTrigger: v.optional(v.number()),     // Highest price since last trigger
+    consolidationLockedAt: v.optional(v.number()), // Timestamp when consolidationLow was last lowered
   }).index("by_symbol", ["symbol"]),
 
   // ============================================
