@@ -23,6 +23,7 @@ export default function MomentumScreen() {
     momentumError,
     marketMode,
     refreshMomentum,
+    activeHalts,
   } = useScanner();
 
   // Highlight filter (default OFF = show all gappers)
@@ -73,7 +74,7 @@ export default function MomentumScreen() {
   const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
+        return <FontAwesome6 name="cloud-sun" size={10} color="#F59E0B" />;
       case 'afterhours':
         return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
@@ -96,14 +97,17 @@ export default function MomentumScreen() {
     }
   };
 
-  const renderStockItem = ({ item }: { item: MomentumResult }) => (
+  const renderStockItem = ({ item }: { item: MomentumResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={() => openDetailModal(item.symbol, item.name, item.price)}
     >
     <View style={[
       styles.stockCard,
-      item.meets_highlight_criteria && styles.stockCardHighlighted
+      item.meets_highlight_criteria && styles.stockCardHighlighted,
+      halt && styles.stockCardHalted,
     ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
@@ -111,6 +115,7 @@ export default function MomentumScreen() {
           <View>
             <View style={styles.symbolRow}>
               <Text style={styles.symbol}>{item.symbol}</Text>
+              {halt && <Text style={styles.haltBadge}>HALT</Text>}
               {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
             </View>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
@@ -126,7 +131,7 @@ export default function MomentumScreen() {
           </Text>
         </View>
       </View>
-      
+
       <View style={styles.stockStats}>
         <View style={styles.statItem}>
           <Text style={styles.statLabel}>{marketMode === 'afterhours' ? 'AH Chg' : 'Gap'}</Text>
@@ -134,17 +139,17 @@ export default function MomentumScreen() {
             {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(1)}%
           </Text>
         </View>
-        
+
         <View style={styles.statItem}>
           <Text style={styles.statLabel}>RVol</Text>
           <Text style={styles.statValue}>{item.relative_volume.toFixed(1)}x</Text>
         </View>
-        
+
         <View style={styles.statItem}>
           <Text style={styles.statLabel}>Vol</Text>
           <Text style={styles.statValue}>{formatVolume(item.volume)}</Text>
         </View>
-        
+
         <View style={styles.statItem}>
           <Text style={styles.statLabel}>Float</Text>
           <Text style={styles.statValue}>{formatFloat(item.float_shares)}</Text>
@@ -171,9 +176,23 @@ export default function MomentumScreen() {
           </View>
         )}
       </View>
+
+      {/* Halt info row - shown when stock is halted */}
+      {halt && (
+        <View style={styles.haltInfoRow}>
+          <Text style={styles.haltInfoLabel}>HALTED</Text>
+          <View style={styles.haltInfoDetails}>
+            <Text style={styles.haltReason}>
+              {halt.reasonCode ? `${halt.reasonCode} - ${halt.reasonText}` : halt.reasonText}
+            </Text>
+            <Text style={styles.haltResumption}>Resume: {halt.estimatedResumption}</Text>
+          </View>
+        </View>
+      )}
     </View>
     </TouchableOpacity>
   );
+  };
 
   const ListHeader = () => (
     <View style={styles.header}>
@@ -261,6 +280,7 @@ export default function MomentumScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
       />
     </View>
@@ -514,5 +534,51 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 4,
     overflow: 'hidden',
+  },
+  stockCardHalted: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#ef4444',
+  },
+  haltBadge: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
+    marginRight: 4,
+  },
+  haltInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#3a1a1a',
+    backgroundColor: '#1a0a0a',
+    borderRadius: 6,
+    padding: 8,
+    gap: 8,
+  },
+  haltInfoLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#ef4444',
+  },
+  haltInfoDetails: {
+    flex: 1,
+  },
+  haltReason: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#f87171',
+  },
+  haltResumption: {
+    fontSize: 10,
+    color: '#888',
+    marginTop: 2,
   },
 });

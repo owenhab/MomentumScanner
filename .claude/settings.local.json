@@ -43,7 +43,12 @@
       "Bash(npm i:*)",
       "Bash(start \"\" \"C:\\\\Users\\\\Owen\\\\Desktop\\\\MomentumScannerConvex\\\\icon-preview.html\")",
       "WebFetch(domain:fontawesome.com)",
-      "Bash(npx expo install:*)"
+      "Bash(npx expo install:*)",
+      "Bash(del \"C:\\\\Users\\\\Owen\\\\Desktop\\\\MomentumScannerConvex\\\\convex\\\\debug.ts\")",
+      "WebFetch(domain:www.nasdaqtrader.com)",
+      "WebFetch(domain:www.nyse.com)",
+      "WebFetch(domain:www.haltalerts.org)",
+      "Bash(\"frontend/node_modules/.bin/tsc\" --noEmit --project convex/tsconfig.json)"
     ]
   }
 }

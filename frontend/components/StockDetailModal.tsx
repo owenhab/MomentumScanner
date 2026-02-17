@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { useAction } from 'convex/react';
 import { api } from '../../convex/_generated/api';
+import { ActiveHalt } from '../context/ScannerContext';
 
 type StockDetail = {
   symbol: string;
@@ -67,6 +68,7 @@ type StockDetailModalProps = {
   symbol: string;
   companyName?: string;
   currentPrice?: number;
+  haltInfo?: ActiveHalt;
   onClose: () => void;
 };
 
@@ -84,6 +86,7 @@ export default function StockDetailModal({
   symbol,
   companyName,
   currentPrice,
+  haltInfo,
   onClose,
 }: StockDetailModalProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -279,6 +282,34 @@ export default function StockDetailModal({
             </View>
           ) : detail ? (
             <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={true}>
+              {/* Halt Banner */}
+              {haltInfo && (
+                <View style={styles.haltBanner}>
+                  <View style={styles.haltBannerHeader}>
+                    <Text style={styles.haltBannerTitle}>TRADING HALTED</Text>
+                    <Text style={styles.haltBannerTime}>Since {haltInfo.haltTime} ET</Text>
+                  </View>
+                  <View style={styles.haltBannerBody}>
+                    {haltInfo.reasonCode ? (
+                      <View style={styles.haltReasonBadge}>
+                        <Text style={styles.haltReasonCode}>{haltInfo.reasonCode}</Text>
+                      </View>
+                    ) : null}
+                    <Text style={styles.haltReasonText}>{haltInfo.reasonText}</Text>
+                  </View>
+                  <View style={styles.haltResumptionRow}>
+                    <Text style={styles.haltResumptionLabel}>Est. Resumption</Text>
+                    <Text style={styles.haltResumptionValue}>{haltInfo.estimatedResumption}</Text>
+                  </View>
+                  {haltInfo.exchange ? (
+                    <View style={styles.haltResumptionRow}>
+                      <Text style={styles.haltResumptionLabel}>Exchange</Text>
+                      <Text style={styles.haltResumptionValue}>{haltInfo.exchange}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
+
               {/* Price Section */}
               <View style={styles.priceSection}>
                 <Text style={styles.priceText}>
@@ -767,5 +798,68 @@ const styles = StyleSheet.create({
   },
   borrowBadgeTextUnknown: {
     color: '#888',
+  },
+  haltBanner: {
+    backgroundColor: '#1a0505',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 16,
+  },
+  haltBannerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  haltBannerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#ef4444',
+    letterSpacing: 1,
+  },
+  haltBannerTime: {
+    fontSize: 12,
+    color: '#f87171',
+  },
+  haltBannerBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 10,
+  },
+  haltReasonBadge: {
+    backgroundColor: '#ef4444',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  haltReasonCode: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  haltReasonText: {
+    fontSize: 13,
+    color: '#f87171',
+    flex: 1,
+  },
+  haltResumptionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#3a1515',
+  },
+  haltResumptionLabel: {
+    fontSize: 12,
+    color: '#888',
+  },
+  haltResumptionValue: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#fca5a5',
   },
 });

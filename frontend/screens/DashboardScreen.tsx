@@ -27,6 +27,7 @@ export default function DashboardScreen() {
     rapidLoading,
     rapidLastUpdate,
     marketMode,
+    activeHalts,
   } = useScanner();
 
   // Panel visibility
@@ -88,7 +89,7 @@ export default function DashboardScreen() {
   const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
+        return <FontAwesome6 name="cloud-sun" size={10} color="#F59E0B" />;
       case 'afterhours':
         return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
@@ -121,7 +122,9 @@ export default function DashboardScreen() {
   };
 
   // Compact momentum card for split view (with highlight support)
-  const renderMomentumItem = ({ item }: { item: MomentumResult }) => (
+  const renderMomentumItem = ({ item }: { item: MomentumResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={() => openDetailModal(item.symbol, item.name, item.price)}
@@ -133,6 +136,7 @@ export default function DashboardScreen() {
         <View style={styles.splitHeader}>
           <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
@@ -147,9 +151,12 @@ export default function DashboardScreen() {
       </View>
     </TouchableOpacity>
   );
+  };
 
   // Compact rapid mover card for split view (with highlight support)
-  const renderRapidItem = ({ item }: { item: RapidMoverResult }) => (
+  const renderRapidItem = ({ item }: { item: RapidMoverResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={() => openDetailModal(item.symbol, item.name, item.price)}
@@ -162,6 +169,7 @@ export default function DashboardScreen() {
         <View style={styles.splitHeader}>
           <View style={styles.heatIcon}>{item.is_hot ? <FontAwesome6 name="fire" size={16} color="#FF2D00" /> : getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
@@ -179,6 +187,7 @@ export default function DashboardScreen() {
       </View>
     </TouchableOpacity>
   );
+  };
 
   // Header component for momentum FlatList
   const MomentumHeader = () => (
@@ -350,6 +359,7 @@ export default function DashboardScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
       />
     </View>
@@ -498,6 +508,18 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     marginRight: 6,
     overflow: 'hidden',
+  },
+  haltBadge: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+    marginRight: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
   },
   splitHeader: {
     flexDirection: 'row',

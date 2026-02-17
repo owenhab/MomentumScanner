@@ -67,6 +67,7 @@ export const HOT_RESET_PERCENT = 7.0;
 // ============================================
 export const MIN_VOLUME_DELTA = 5000;
 export const STABILITY_WINDOW_SECONDS = 60;
+export const STABILITY_SPIKE_BUFFER_SECONDS = 15; // Exclude last 15s from stability check (spike zone)
 export const MAX_PRE_SPIKE_RANGE_PCT = 5.0;
 export const VOLUME_HISTORY_SECONDS = 180;
 export const ACTIVITY_WINDOW_SECONDS = 10;

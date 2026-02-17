@@ -27,6 +27,7 @@ import {
   MIN_VOLUME_DELTA,
   MAX_PRE_SPIKE_RANGE_PCT,
   STABILITY_WINDOW_SECONDS,
+  STABILITY_SPIKE_BUFFER_SECONDS,
   RAPID_HOT_FADE_SECONDS,
   MIN_PRICE_RANGE_PCT,
   ACTIVITY_WINDOW_SECONDS,
@@ -190,16 +191,14 @@ export const runMomentumScan = internalAction({
         snapshotData[symbol] = { p: price };
 
         // PRICE UNIVERSE FILTERING
-        // Check BOTH live price AND prevClose against penny/large thresholds.
-        // A penny stock (prevClose $0.20) that spikes to $0.60 in premarket
-        // should still be considered a penny stock — filtering only on live
-        // price lets it flicker in/out as the price crosses the threshold.
-        const prevClosePrice = stockInfo.prevClose ?? 0;
+        // Only check live price against penny/large thresholds.
+        // A stock that gaps from $0.40 to $0.70 should appear on the default
+        // scanner view. Same for a $45 stock that gaps to $55.
         if (!includePennyStocks) {
-          if (price < PENNY_STOCK_THRESHOLD || prevClosePrice < PENNY_STOCK_THRESHOLD) continue;
+          if (price < PENNY_STOCK_THRESHOLD) continue;
         }
         if (!includeLargeStocks) {
-          if (price > LARGE_STOCK_THRESHOLD || prevClosePrice > LARGE_STOCK_THRESHOLD) continue;
+          if (price > LARGE_STOCK_THRESHOLD) continue;
         }
 
         // STALENESS CHECK
@@ -554,14 +553,13 @@ export const runRapidScan = internalAction({
         snapshotData[symbol] = { p: price, v: volume || undefined };
 
         // PRICE UNIVERSE FILTERING (same logic as momentum)
-        // Check BOTH live price AND prevClose against penny/large thresholds.
+        // Only check live price — a stock gapping above/below threshold should appear.
         const stockInfoCheck = universe[symbol];
-        const prevClosePriceRapid = stockInfoCheck?.prevClose ?? 0;
         if (!includePennyStocks) {
-          if (price < PENNY_STOCK_THRESHOLD || prevClosePriceRapid < PENNY_STOCK_THRESHOLD) continue;
+          if (price < PENNY_STOCK_THRESHOLD) continue;
         }
         if (!includeLargeStocks) {
-          if (price > LARGE_STOCK_THRESHOLD || prevClosePriceRapid > LARGE_STOCK_THRESHOLD) continue;
+          if (price > LARGE_STOCK_THRESHOLD) continue;
         }
 
         // STALENESS CHECK (same logic as momentum)
@@ -587,31 +585,34 @@ export const runRapidScan = internalAction({
         const change2min = ((price - minPrice) / minPrice) * 100;
 
         // Dual-path detection gate
+        // NOTE: Stability path disabled — was producing false positives on volatile stocks (e.g. GVH).
+        // The stability window needs redesign before re-enabling.
         let triggerType: "rapid" | "stability" | null = null;
 
         if (Math.abs(change2min) >= MIN_2MIN_CHANGE) {
-          // Rapid path: 7%+ move, no stability check needed
+          // Rapid path: 7%+ move
           triggerType = "rapid";
-        } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
-          // Stability path: 5-7% move — only triggers if stock was calm pre-spike
-          const stabilityStart = now - (STABILITY_WINDOW_SECONDS + 120) * 1000; // -3 minutes
-          const stabilityEnd = now - 120000; // -2 minutes
-          const preSpikePrices = symbolHistory
-            .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
-            .map((e) => e.price);
-
-          if (preSpikePrices.length >= 3) {
-            const minP = Math.min(...preSpikePrices);
-            const maxP = Math.max(...preSpikePrices);
-            const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
-            if (avgP > 0) {
-              const rangePct = ((maxP - minP) / avgP) * 100;
-              if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
-                triggerType = "stability";
-              }
-            }
-          }
         }
+        // } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
+        //   // Stability path: 5-7% move — only triggers if stock was calm right up to the spike
+        //   const stabilityStart = now - 120000; // -2 minutes (same window as change2min)
+        //   const stabilityEnd = now - STABILITY_SPIKE_BUFFER_SECONDS * 1000; // -15s (exclude the spike itself)
+        //   const preSpikePrices = symbolHistory
+        //     .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
+        //     .map((e) => e.price);
+        //
+        //   if (preSpikePrices.length >= 3) {
+        //     const minP = Math.min(...preSpikePrices);
+        //     const maxP = Math.max(...preSpikePrices);
+        //     const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
+        //     if (avgP > 0) {
+        //       const rangePct = ((maxP - minP) / avgP) * 100;
+        //       if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
+        //         triggerType = "stability";
+        //       }
+        //     }
+        //   }
+        // }
 
         if (triggerType === null) continue;
 
@@ -679,6 +680,7 @@ export const runRapidScan = internalAction({
           const recentPrices = symbolHistory
             .filter((e) => e.recordedAt >= activityStart && e.price > 0)
             .map((e) => e.price);
+          recentPrices.push(price); // Include current live quote (same pattern as 2-min change calc)
 
           if (recentPrices.length >= 2) {
             const actMin = Math.min(...recentPrices);

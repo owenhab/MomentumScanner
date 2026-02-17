@@ -217,4 +217,24 @@ export default defineSchema({
   })
     .index("by_symbol", ["symbol"])
     .index("by_fetchedAt", ["fetchedAt"]),
+
+  // ============================================
+  // TRADE HALTS CACHE
+  // Refreshed every 60 seconds via cron during active hours.
+  // Sources: NYSE CSV (primary) + NASDAQ RSS (enrichment)
+  // ============================================
+  tradeHalts: defineTable({
+    symbol: v.string(),
+    name: v.string(),
+    exchange: v.optional(v.string()),
+    haltDate: v.string(),
+    haltTime: v.string(),
+    reasonCode: v.optional(v.string()),
+    reasonText: v.string(),
+    resumptionTime: v.optional(v.string()),
+    estimatedResumption: v.string(),
+    fetchedAt: v.number(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_fetchedAt", ["fetchedAt"]),
 });

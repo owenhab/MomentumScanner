@@ -21,6 +21,13 @@ crons.interval(
   internal.scanning.runRapidScan
 );
 
+// Trade halt detection: every 60 seconds during active hours
+crons.interval(
+  "trade halt fetch",
+  { seconds: 60 },
+  internal.halts.fetchHaltData
+);
+
 // ============================================
 // DATABASE MAINTENANCE CRONS
 // ============================================
@@ -30,6 +37,15 @@ crons.cron(
   "daily price refresh",
   "0 7 * * 1-5",
   internal.database.refreshPrices
+);
+
+// Daily new listings check: 12:00 AM ET = 5:00 UTC (Mon-Fri)
+// Detects new IPOs/listings on NASDAQ/NYSE/AMEX and adds them to DB
+// Runs before refreshPrices (7:00 UTC) so new symbols get prevClose same morning
+crons.cron(
+  "daily new listings check",
+  "0 5 * * 1-5",
+  internal.database.checkNewListings
 );
 
 // Weekly float + volume rebuild: Monday 1:00 AM ET = 6:00 UTC

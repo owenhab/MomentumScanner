@@ -289,9 +289,9 @@ export const getPriceSnapshots = internalQuery({
       )
       .collect();
 
-    // Sample: keep every ~15s worth of snapshots to reduce data volume
+    // Sample: keep every ~5s worth of snapshots (aligned with scan interval)
     // Always keep the oldest and newest for accurate range calculations
-    const SAMPLE_INTERVAL_MS = 15_000;
+    const SAMPLE_INTERVAL_MS = 5_000;
     let sampled: typeof metas;
 
     if (metas.length <= 3) {

@@ -426,4 +426,221 @@ export const weeklyRefresh = internalAction({
   },
 });
 
+// ============================================
+// DAILY NEW LISTINGS CHECK
+// ============================================
+
+/**
+ * Daily job: detect new symbols on NASDAQ/NYSE/AMEX that aren't in our DB yet.
+ * Catches new IPOs/listings within 24 hours. Chains to float + volume fetch
+ * for only the new symbols.
+ */
+export const checkNewListings = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    console.log("=== DAILY NEW LISTINGS CHECK ===");
+
+    // Step 1: Fetch all tradable symbols from NASDAQ screener
+    const allScreenerSymbols = await getAllTradableSymbols();
+
+    if (allScreenerSymbols.length === 0) {
+      console.error("No symbols retrieved from NASDAQ screener. Aborting.");
+      return;
+    }
+
+    // Step 2: Get existing symbols from DB
+    const existingSymbols = await ctx.runQuery(
+      internal.databaseQueries.getAllSymbols
+    );
+    const existingSet = new Set(existingSymbols);
+
+    // Step 3: Find new symbols not in our DB
+    const newSymbols = allScreenerSymbols.filter((s) => !existingSet.has(s));
+
+    console.log(
+      `Screener: ${allScreenerSymbols.length} total | DB: ${existingSymbols.length} existing | New: ${newSymbols.length}`
+    );
+
+    if (newSymbols.length === 0) {
+      console.log("No new symbols found. Nothing to do.");
+      return;
+    }
+
+    console.log(`New symbols: ${newSymbols.slice(0, 50).join(", ")}${newSymbols.length > 50 ? "..." : ""}`);
+
+    // Step 4: Chain to float data fetch for new symbols only
+    await ctx.scheduler.runAfter(0, internal.database.fetchNewListingsBatch, {
+      symbols: newSymbols,
+      offset: 0,
+      batchSize: 50,
+    });
+  },
+});
+
+/**
+ * Fetch Yahoo Finance float data for new listings, then chain to volume fetch.
+ * Similar to fetchFloatBatch but chains to a targeted volume fetch instead of
+ * the full-universe fetchVolumeBatch.
+ */
+export const fetchNewListingsBatch = internalAction({
+  args: {
+    symbols: v.array(v.string()),
+    offset: v.number(),
+    batchSize: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const { symbols, offset, batchSize } = args;
+    const batch = symbols.slice(offset, offset + batchSize);
+
+    if (batch.length === 0) {
+      // Done with float data. Chain to volume fetch for just these new symbols.
+      console.log(
+        `New listings float data complete (${symbols.length} symbols). Starting volume/price fetch...`
+      );
+      await ctx.scheduler.runAfter(
+        0,
+        internal.database.fetchNewListingsVolumeBatch,
+        {
+          symbols,
+          offset: 0,
+          batchSize: 10,
+        }
+      );
+      return;
+    }
+
+    console.log(
+      `New listings float batch: ${offset + 1}-${offset + batch.length} of ${symbols.length}`
+    );
+
+    const stocksToSave: Array<{
+      symbol: string;
+      name: string;
+      floatShares?: number;
+      sharesOutstanding?: number;
+      marketCap?: number;
+    }> = [];
+
+    for (const symbol of batch) {
+      const data = await getFloatData(symbol);
+      if (data && data.name) {
+        stocksToSave.push({
+          symbol: data.symbol,
+          name: data.name,
+          floatShares: data.floatShares ?? undefined,
+          sharesOutstanding: data.sharesOutstanding ?? undefined,
+          marketCap: data.marketCap ?? undefined,
+        });
+      }
+      // Rate limit Yahoo Finance
+      await new Promise((r) => setTimeout(r, 200));
+    }
+
+    if (stocksToSave.length > 0) {
+      await ctx.runMutation(internal.databaseQueries.saveStocksBatch, {
+        stocks: stocksToSave,
+      });
+      console.log(`Saved ${stocksToSave.length} new stocks from this batch.`);
+    }
+
+    // Chain to next batch
+    await ctx.scheduler.runAfter(0, internal.database.fetchNewListingsBatch, {
+      symbols,
+      offset: offset + batchSize,
+      batchSize,
+    });
+  },
+});
+
+/**
+ * Fetch Tradier historical data for new listings only.
+ * More lenient than fetchVolumeBatch: accepts IPOs with as little as 1 day
+ * of history (fetchVolumeBatch requires 10+ days).
+ */
+export const fetchNewListingsVolumeBatch = internalAction({
+  args: {
+    symbols: v.array(v.string()),
+    offset: v.number(),
+    batchSize: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const { symbols, offset, batchSize } = args;
+    const apiKey = process.env.TRADIER_API_KEY;
+
+    if (!apiKey) {
+      console.error("TRADIER_API_KEY not set. Skipping volume data for new listings.");
+      return;
+    }
+
+    const batch = symbols.slice(offset, offset + batchSize);
+
+    if (batch.length === 0) {
+      console.log(
+        `=== NEW LISTINGS CHECK COMPLETE: ${symbols.length} new symbols processed ===`
+      );
+      return;
+    }
+
+    console.log(
+      `New listings volume batch: ${offset + 1}-${offset + batch.length} of ${symbols.length}`
+    );
+
+    const updates: Array<{
+      symbol: string;
+      prevClose: number;
+      avgVolume?: number;
+    }> = [];
+
+    for (const symbol of batch) {
+      try {
+        const history = await fetchHistoricalData(symbol, apiKey, 90);
+
+        if (history.length >= 1) {
+          const prevClose = history[history.length - 1]?.close ?? 0;
+
+          if (prevClose > 0) {
+            // Calculate avgVolume from whatever history is available
+            const volumes = history
+              .slice(0, -1)
+              .map((d) => d.volume ?? 0)
+              .filter((v) => v > 0);
+
+            const avgVolume =
+              volumes.length > 0
+                ? volumes.reduce((a, b) => a + b, 0) / volumes.length
+                : undefined;
+
+            updates.push({ symbol, prevClose, avgVolume });
+          }
+        }
+      } catch (error) {
+        console.error(`Error fetching history for new listing ${symbol}:`, error);
+      }
+
+      // Rate limit Tradier
+      await new Promise((r) => setTimeout(r, 600));
+    }
+
+    if (updates.length > 0) {
+      await ctx.runMutation(internal.databaseQueries.updateStockPrices, {
+        updates,
+      });
+      console.log(
+        `Updated prevClose/avgVolume for ${updates.length} new listings.`
+      );
+    }
+
+    // Chain to next batch
+    await ctx.scheduler.runAfter(
+      0,
+      internal.database.fetchNewListingsVolumeBatch,
+      {
+        symbols,
+        offset: offset + batchSize,
+        batchSize,
+      }
+    );
+  },
+});
+
 // Query helpers are in databaseQueries.ts (non-Node.js runtime)

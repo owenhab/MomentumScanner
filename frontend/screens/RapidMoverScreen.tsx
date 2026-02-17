@@ -24,6 +24,7 @@ export default function RapidMoverScreen() {
     rapidError,
     refreshRapid,
     marketMode,
+    activeHalts,
   } = useScanner();
 
   // Highlight filter (default OFF = show all movers)
@@ -62,7 +63,7 @@ export default function RapidMoverScreen() {
   const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return <FontAwesome6 name="sun-bright" size={10} color="#F59E0B" />;
+        return <FontAwesome6 name="cloud-sun" size={10} color="#F59E0B" />;
       case 'afterhours':
         return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
@@ -119,7 +120,9 @@ export default function RapidMoverScreen() {
     });
   };
 
-  const renderStockItem = ({ item }: { item: RapidMoverResult }) => (
+  const renderStockItem = ({ item }: { item: RapidMoverResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={() => openDetailModal(item.symbol, item.name, item.price)}
@@ -133,10 +136,13 @@ export default function RapidMoverScreen() {
         <View style={styles.symbolContainer}>
           <View style={styles.heatIcon}>{getHeatIcon(item)}</View>
           <View>
-            <Text style={[
-              styles.symbol,
-              item.meets_highlight_criteria && styles.symbolHighlight
-            ]}>{item.symbol}</Text>
+            <View style={styles.symbolRow}>
+              <Text style={[
+                styles.symbol,
+                item.meets_highlight_criteria && styles.symbolHighlight
+              ]}>{item.symbol}</Text>
+              {halt && <Text style={styles.haltBadge}>HALT</Text>}
+            </View>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
           </View>
         </View>
@@ -208,6 +214,7 @@ export default function RapidMoverScreen() {
     </View>
     </TouchableOpacity>
   );
+  };
 
   const ListHeader = () => (
     <View style={styles.header}>
@@ -317,6 +324,7 @@ export default function RapidMoverScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
       />
     </View>
@@ -605,5 +613,21 @@ const styles = StyleSheet.create({
   clearButtonText: {
     color: '#666',
     fontSize: 14,
+  },
+  symbolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  haltBadge: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
   },
 });

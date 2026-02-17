@@ -6,7 +6,7 @@
  * Tracks which stocks are new vs returning to trigger appropriate notifications.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo, ReactNode } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 
@@ -56,6 +56,17 @@ export type RapidMoverResult = {
   is_hot_again?: boolean;
 };
 
+export type ActiveHalt = {
+  symbol: string;
+  name: string;
+  exchange?: string;
+  haltTime: string;
+  reasonCode?: string;
+  reasonText: string;
+  resumptionTime?: string;
+  estimatedResumption: string;
+};
+
 // Notification callback type
 type NotificationCallback = {
   onNewStock: (scanner: 'momentum' | 'rapid', symbol: string, price: number, changePercent: number) => void;
@@ -74,6 +85,10 @@ type ScannerContextType = {
   rapidLoading: boolean;
   rapidLastUpdate: Date | null;
   rapidError: string | null;
+
+  // Halt data
+  activeHalts: Map<string, ActiveHalt>;
+  haltsLoading: boolean;
 
   // Shared
   marketMode: string;
@@ -95,6 +110,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   // Convex real-time queries - these auto-update when data changes!
   const rawMomentumResults = useQuery(api.momentum.getResults);
   const rawRapidResults = useQuery(api.rapid.getResults);
+  const rawHaltData = useQuery(api.haltQueries.getActiveHalts);
 
   // Local state for processed results (with is_new / is_hot_again tracking)
   const [momentumResults, setMomentumResults] = useState<MomentumResult[]>([]);
@@ -239,8 +255,20 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     setRapidResults([]);
   }, []);
 
+  // Build halt Map for O(1) lookups in card renders
+  const activeHalts = useMemo(() => {
+    const map = new Map<string, ActiveHalt>();
+    if (rawHaltData) {
+      for (const halt of rawHaltData) {
+        map.set(halt.symbol, halt as ActiveHalt);
+      }
+    }
+    return map;
+  }, [rawHaltData]);
+
   const momentumLoading = rawMomentumResults === undefined;
   const rapidLoading = rawRapidResults === undefined;
+  const haltsLoading = rawHaltData === undefined;
 
   return (
     <ScannerContext.Provider
@@ -253,6 +281,8 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
         rapidLoading,
         rapidLastUpdate,
         rapidError,
+        activeHalts,
+        haltsLoading,
         marketMode,
         hasApiKey: true, // Always true with Convex (key is server-side env var)
         refreshMomentum,
