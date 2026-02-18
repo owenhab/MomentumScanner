@@ -6,6 +6,9 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
+  Modal,
+  Pressable,
+  ScrollView,
 } from 'react-native';
 import { FontAwesome6 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -13,6 +16,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useScanner, RapidMoverResult } from '../context/ScannerContext';
 import { RootStackParamList } from '../App';
 import StockDetailModal from '../components/StockDetailModal';
+import ScannerInfoModal from '../components/ScannerInfoModal';
 import { shouldSuppressTap } from '../utils/swipeGuard';
 
 export default function RapidMoverScreen() {
@@ -33,13 +37,19 @@ export default function RapidMoverScreen() {
   // Symbol search filter
   const [symbolSearch, setSymbolSearch] = useState('');
 
+  // Trigger type filter
+  const [triggerTypeFilter, setTriggerTypeFilter] = useState<"all" | "rapid" | "stability" | "continuation" | "consolidation">("all");
+
+  // Scanner info modal
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+
   // Stock detail modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
-  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number; floatShares?: number | null } | null>(null);
 
-  const openDetailModal = (symbol: string, name: string, price: number) => {
+  const openDetailModal = (symbol: string, name: string, price: number, floatShares?: number | null) => {
     if (shouldSuppressTap()) return;
-    setDetailStock({ symbol, name, price });
+    setDetailStock({ symbol, name, price, floatShares });
     setDetailModalVisible(true);
   };
 
@@ -48,12 +58,14 @@ export default function RapidMoverScreen() {
     setDetailStock(null);
   };
 
-  // Filter rapid results based on highlight toggle and symbol search
+  // Filter rapid results based on highlight toggle, symbol search, and trigger type
   const displayRapidResults = rapidResults.filter(r => {
     // Apply highlight filter
     if (highlightOnly && !r.meets_highlight_criteria) return false;
     // Apply symbol search filter (case-insensitive)
     if (symbolSearch.trim() && !r.symbol.toLowerCase().includes(symbolSearch.trim().toLowerCase())) return false;
+    // Apply trigger type filter
+    if (triggerTypeFilter !== "all" && r.trigger_type !== triggerTypeFilter) return false;
     return true;
   });
 
@@ -98,9 +110,10 @@ export default function RapidMoverScreen() {
   };
 
   const formatFloat = (shares: number | null): string => {
-    if (shares === null || shares === undefined) return 'N/A';
-    if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
-    return `${(shares / 1000).toFixed(0)}K`;
+    if (shares === null || shares === undefined || shares >= 1_000_000_000) return 'N/A';
+    if (shares >= 1_000_000) return `${(shares / 1_000_000).toFixed(1)}M`;
+    if (shares >= 1_000) return `${(shares / 1_000).toFixed(0)}K`;
+    return `${shares}`;
   };
 
   const formatAge = (seconds: number): string => {
@@ -125,7 +138,7 @@ export default function RapidMoverScreen() {
     return (
     <TouchableOpacity
       activeOpacity={0.7}
-      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
     >
     <View style={[
       styles.stockCard,
@@ -200,9 +213,24 @@ export default function RapidMoverScreen() {
         ) : (
           <View style={styles.volumeInfo} />
         )}
+        {item.trigger_type === 'rapid' && (
+          <View style={styles.triggerBadgeRapid}>
+            <Text style={styles.triggerBadgeRapidText}><FontAwesome6 name="bolt-lightning" size={10} color="#FBBF24" /> Rapid</Text>
+          </View>
+        )}
+        {item.trigger_type === 'continuation' && (
+          <View style={styles.triggerBadgeContinuation}>
+            <Text style={styles.triggerBadgeContinuationText}><FontAwesome6 name="arrow-trend-up" size={10} color="#FB923C" /> Continuation</Text>
+          </View>
+        )}
+        {item.trigger_type === 'consolidation' && (
+          <View style={styles.triggerBadgeConsolidation}>
+            <Text style={styles.triggerBadgeConsolidationText}><FontAwesome6 name="chart-bar" size={10} color="#a78bfa" /> Consolidation</Text>
+          </View>
+        )}
         {item.trigger_type === 'stability' && (
-          <View style={styles.stabilityIndicator}>
-            <Text style={styles.stabilityIndicatorText}><FontAwesome6 name="chart-line" size={10} color="#34d399" /> Stability</Text>
+          <View style={styles.triggerBadgeStability}>
+            <Text style={styles.triggerBadgeStabilityText}><FontAwesome6 name="chart-line" size={10} color="#34d399" /> Stability</Text>
           </View>
         )}
         {item.has_fresh_news && (
@@ -237,6 +265,33 @@ export default function RapidMoverScreen() {
         </View>
       </View>
 
+      {/* Trigger type filter chips */}
+      <View style={styles.filterChipRow}>
+        {([
+          { key: "all", label: "All", color: "#888" },
+          { key: "rapid", label: "Rapid", color: "#FBBF24" },
+          { key: "continuation", label: "Cont.", color: "#FB923C" },
+          { key: "consolidation", label: "Consol.", color: "#a78bfa" },
+          { key: "stability", label: "Stab.", color: "#34d399" },
+        ] as const).map((chip) => (
+          <TouchableOpacity
+            key={chip.key}
+            style={[
+              styles.filterChip,
+              triggerTypeFilter === chip.key && { backgroundColor: chip.color + '22', borderColor: chip.color },
+            ]}
+            onPress={() => setTriggerTypeFilter(triggerTypeFilter === chip.key ? "all" : chip.key)}
+          >
+            <Text style={[
+              styles.filterChipText,
+              triggerTypeFilter === chip.key && { color: chip.color },
+            ]}>
+              {chip.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {displayRapidResults.length > 0 && (
         <View style={styles.legendRow}>
           <View style={styles.legendIcons}>
@@ -248,11 +303,11 @@ export default function RapidMoverScreen() {
         </View>
       )}
 
-      <View style={styles.noteBar}>
+      <TouchableOpacity style={styles.noteBar} onPress={() => setInfoModalVisible(true)} activeOpacity={0.7}>
         <Text style={styles.noteText}>
-          ℹ️ Sorted by trigger time (newest first) • +10% = hot again
+          Sorted by trigger time (newest first)  <FontAwesome6 name="circle-info" size={12} color="#4ade80" />  How it works
         </Text>
-      </View>
+      </TouchableOpacity>
     </View>
   );
 
@@ -324,8 +379,15 @@ export default function RapidMoverScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        floatShares={detailStock?.floatShares}
         haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
+      />
+
+      {/* Scanner Info Modal */}
+      <ScannerInfoModal
+        visible={infoModalVisible}
+        onClose={() => setInfoModalVisible(false)}
       />
     </View>
   );
@@ -492,16 +554,52 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#a78bfa',
   },
-  stabilityIndicator: {
-    backgroundColor: '#1a2e2a',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  triggerBadgeRapid: {
+    backgroundColor: '#2a2a1a',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 6,
     marginLeft: 10,
   },
-  stabilityIndicatorText: {
+  triggerBadgeRapidText: {
+    color: '#FBBF24',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  triggerBadgeContinuation: {
+    backgroundColor: '#2a2218',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  triggerBadgeContinuationText: {
+    color: '#FB923C',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  triggerBadgeConsolidation: {
+    backgroundColor: '#2a1a3a',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  triggerBadgeConsolidationText: {
+    color: '#a78bfa',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  triggerBadgeStability: {
+    backgroundColor: '#1a2e2a',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  triggerBadgeStabilityText: {
     color: '#34d399',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
   newsIndicator: {
@@ -589,6 +687,25 @@ const styles = StyleSheet.create({
   },
   highlightToggleTextActive: {
     color: '#4ade80',
+  },
+  filterChipRow: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#333',
+    backgroundColor: '#1a1a2e',
+  },
+  filterChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#666',
   },
   searchContainer: {
     flexDirection: 'row',

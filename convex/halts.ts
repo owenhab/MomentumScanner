@@ -9,7 +9,8 @@
 
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { isWithinActiveHours } from "./lib/market";
+import { v } from "convex/values";
+import { isWithinActiveHours, getEasternTime } from "./lib/market";
 import { getReasonText, getEstimatedResumption } from "./lib/haltUtils";
 
 // ============================================
@@ -286,12 +287,17 @@ function mergeHaltData(
 const VOLATILITY_PAUSE_CODES = new Set(["LUDP", "LUDS", "M"]);
 
 /**
- * Parse a halt time string like "09:50:33" into a Date object for today (ET).
- * Returns null if parsing fails.
+ * Parse a halt time string like "09:50:33" (Eastern Time) into a UTC epoch.
+ * Uses the proven getEasternTime() differential approach to avoid
+ * fragile timezone offset arithmetic (shortOffset is unreliable on some runtimes).
+ *
+ * Strategy: Compute the ET time difference between "now" and "halt time",
+ * then apply that same difference to the real UTC clock.
+ * Both etNow and etHalt use the same local-time coordinate system,
+ * so their getTime() difference equals real elapsed wall-clock time.
  */
 function parseHaltTimeToEpoch(haltDate: string, haltTime: string): number | null {
   try {
-    // haltDate format: "MM/DD/YYYY", haltTime format: "HH:MM:SS"
     const timeParts = haltTime.split(":");
     if (timeParts.length < 2) return null;
 
@@ -301,51 +307,44 @@ function parseHaltTimeToEpoch(haltDate: string, haltTime: string): number | null
 
     if (isNaN(hour) || isNaN(minute) || isNaN(second)) return null;
 
-    // Build an ET timestamp using today's date
-    // We use the halt date if available, else today
-    let year: number, month: number, day: number;
+    // Get current ET time using the proven Intl.DateTimeFormat approach from market.ts
+    const etNow = getEasternTime();
+    const nowUtc = Date.now();
+
+    // Build halt time in same ET-as-local coordinate system as getEasternTime()
+    let etHalt: Date;
     const dateParts = haltDate.split("/");
     if (dateParts.length === 3) {
-      month = parseInt(dateParts[0], 10);
-      day = parseInt(dateParts[1], 10);
-      year = parseInt(dateParts[2], 10);
+      const month = parseInt(dateParts[0], 10);
+      const day = parseInt(dateParts[1], 10);
+      const year = parseInt(dateParts[2], 10);
+      if (isNaN(month) || isNaN(day) || isNaN(year)) return null;
+      etHalt = new Date(year, month - 1, day, hour, minute, second, 0);
     } else {
-      const now = new Date();
-      // Get ET date components
-      const etStr = now.toLocaleString("en-US", { timeZone: "America/New_York" });
-      const etDate = new Date(etStr);
-      year = etDate.getFullYear();
-      month = etDate.getMonth() + 1;
-      day = etDate.getDate();
+      // No valid date — use today's ET date with the halt time
+      etHalt = new Date(
+        etNow.getFullYear(), etNow.getMonth(), etNow.getDate(),
+        hour, minute, second, 0
+      );
     }
 
-    // Create a date string in ET and convert to epoch
-    // Format: "YYYY-MM-DDTHH:MM:SS" interpreted as ET
-    const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
-
-    // Use Intl to get the UTC offset for ET at this date/time
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      timeZoneName: "shortOffset",
-    });
-    const parts = formatter.formatToParts(new Date(`${dateStr}Z`));
-    const tzPart = parts.find((p) => p.type === "timeZoneName");
-    // Parse offset like "GMT-5" or "GMT-4"
-    const offsetMatch = tzPart?.value?.match(/GMT([+-]\d+)/);
-    const offsetHours = offsetMatch ? parseInt(offsetMatch[1], 10) : -5;
-
-    // Create UTC timestamp by subtracting the ET offset
-    const utcMs = new Date(`${dateStr}Z`).getTime() - offsetHours * 60 * 60 * 1000;
-    return utcMs;
+    // Both dates use same local tz context, so difference = real wall-clock ms
+    const diffMs = etNow.getTime() - etHalt.getTime();
+    return nowUtc - diffMs;
   } catch {
     return null;
   }
 }
 
 export const fetchHaltData = internalAction({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    triggeredBy: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
     if (!isWithinActiveHours()) return;
+
+    const source = args.triggeredBy ?? "cron";
+    console.log(`[HALT FETCH] Source: ${source}`);
 
     // Read existing halts before fetch to detect newly appearing LUDP halts
     const existingHalts: Array<{ symbol: string; reasonCode: string | undefined }> =
@@ -375,10 +374,21 @@ export const fetchHaltData = internalAction({
     }
 
     // Schedule auto-recheck for newly detected volatility pauses (LUDP/LUDS/M).
-    // These typically resolve in ~5 minutes, so we recheck at 5min+1sec after
-    // the halt started to catch resumption faster than the 60s cron cycle.
+    // These typically resolve in ~5 minutes, so we recheck at 5min+5sec after
+    // the halt started to give feeds time to update with the resumption.
     const now = Date.now();
-    const RECHECK_AFTER_HALT_MS = 301_000; // 5 minutes + 1 second
+    const RECHECK_AFTER_HALT_MS = 305_000; // 5 minutes + 5 seconds
+
+    // Log all volatility halts for debugging
+    const volatilityHalts = merged.filter(
+      (h) => h.reasonCode && VOLATILITY_PAUSE_CODES.has(h.reasonCode)
+    );
+    if (volatilityHalts.length > 0) {
+      console.log(
+        `[HALT VOLATILITY] Active: ${volatilityHalts.map((h) => `${h.symbol}(${h.reasonCode})`).join(", ")}` +
+        ` | Already tracked: [${[...previousVolatilitySymbols].join(", ")}]`
+      );
+    }
 
     for (const halt of merged) {
       if (!halt.reasonCode || !VOLATILITY_PAUSE_CODES.has(halt.reasonCode)) continue;
@@ -393,17 +403,24 @@ export const fetchHaltData = internalAction({
         delayMs = targetTime - now;
         // If the target time already passed (halt was a while ago), recheck in 10s
         if (delayMs < 5_000) delayMs = 10_000;
+        console.log(
+          `[HALT RECHECK] Scheduling for ${halt.symbol} (${halt.reasonCode}): ` +
+          `haltTime=${halt.haltTime}, haltEpoch=${new Date(haltEpoch).toISOString()}, ` +
+          `recheckAt=${new Date(now + delayMs).toISOString()}, delay=${Math.round(delayMs / 1000)}s`
+        );
       } else {
         // Couldn't parse halt time — just schedule 5min+1sec from now
         delayMs = RECHECK_AFTER_HALT_MS;
+        console.warn(
+          `[HALT RECHECK] Parse failed for ${halt.symbol}: ` +
+          `haltDate="${halt.haltDate}", haltTime="${halt.haltTime}" — ` +
+          `defaulting to ${Math.round(delayMs / 1000)}s from now`
+        );
       }
 
-      console.log(
-        `Scheduling LUDP recheck for ${halt.symbol} in ${Math.round(delayMs / 1000)}s ` +
-        `(halt at ${halt.haltTime}, reason: ${halt.reasonCode})`
-      );
-
-      await ctx.scheduler.runAfter(delayMs, internal.halts.fetchHaltData, {});
+      await ctx.scheduler.runAfter(delayMs, internal.halts.fetchHaltData, {
+        triggeredBy: `volatility-recheck:${halt.symbol}`,
+      });
       // Only schedule one follow-up per cycle (they all re-fetch all halts anyway)
       break;
     }

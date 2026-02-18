@@ -12,6 +12,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult } from '../context/ScannerContext';
 import StockDetailModal from '../components/StockDetailModal';
+import MomentumInfoModal from '../components/MomentumInfoModal';
 import { shouldSuppressTap } from '../utils/swipeGuard';
 
 export default function MomentumScreen() {
@@ -29,13 +30,16 @@ export default function MomentumScreen() {
   // Highlight filter (default OFF = show all gappers)
   const [highlightOnly, setHighlightOnly] = useState(false);
 
+  // Info modal state
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+
   // Stock detail modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
-  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number; floatShares?: number | null } | null>(null);
 
-  const openDetailModal = (symbol: string, name: string, price: number) => {
+  const openDetailModal = (symbol: string, name: string, price: number, floatShares?: number | null) => {
     if (shouldSuppressTap()) return;
-    setDetailStock({ symbol, name, price });
+    setDetailStock({ symbol, name, price, floatShares });
     setDetailModalVisible(true);
   };
 
@@ -66,9 +70,10 @@ export default function MomentumScreen() {
   };
 
   const formatFloat = (shares: number | null): string => {
-    if (shares === null || shares === undefined) return 'N/A';
-    if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
-    return `${(shares / 1000).toFixed(0)}K`;
+    if (shares === null || shares === undefined || shares >= 1_000_000_000) return 'N/A';
+    if (shares >= 1_000_000) return `${(shares / 1_000_000).toFixed(1)}M`;
+    if (shares >= 1_000) return `${(shares / 1_000).toFixed(0)}K`;
+    return `${shares}`;
   };
 
   const getMarketIcon = () => {
@@ -102,7 +107,7 @@ export default function MomentumScreen() {
     return (
     <TouchableOpacity
       activeOpacity={0.7}
-      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
     >
     <View style={[
       styles.stockCard,
@@ -229,11 +234,11 @@ export default function MomentumScreen() {
         </View>
       )}
 
-      <View style={styles.noteBar}>
+      <TouchableOpacity style={styles.noteBar} onPress={() => setInfoModalVisible(true)} activeOpacity={0.7}>
         <Text style={styles.noteText}>
-          ℹ️ Timer resets when stock moves +10% from hot price
+          Sorted by leading gappers  <FontAwesome6 name="circle-info" size={12} color="#4ade80" />  How it works
         </Text>
-      </View>
+      </TouchableOpacity>
     </View>
   );
 
@@ -280,9 +285,13 @@ export default function MomentumScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        floatShares={detailStock?.floatShares}
         haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
       />
+
+      {/* Momentum Info Modal */}
+      <MomentumInfoModal visible={infoModalVisible} onClose={() => setInfoModalVisible(false)} />
     </View>
   );
 }

@@ -61,6 +61,7 @@ export const HIGHLIGHT_MIN_PRICE = 0.5;
 // HOT RESET / TRACKING
 // ============================================
 export const HOT_RESET_PERCENT = 7.0;
+export const MOMENTUM_RENOTIFY_GAP_PERCENT = 10.0; // Gap% must increase by this much to re-notify
 
 // ============================================
 // RE-TRIGGER (CONSOLIDATION-ANCHORED)
@@ -97,6 +98,7 @@ export const SYMBOLS_PER_BATCH = 100;
 // RAPID MOVER TIMING
 // ============================================
 export const RAPID_HOT_FADE_SECONDS = 10;
+export const MAX_RAPID_RESULTS = 50;
 
 // ============================================
 // DASHBOARD

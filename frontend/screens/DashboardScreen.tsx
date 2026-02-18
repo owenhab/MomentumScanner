@@ -13,6 +13,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult, RapidMoverResult } from '../context/ScannerContext';
 import StockDetailModal from '../components/StockDetailModal';
+import DashboardInfoModal from '../components/DashboardInfoModal';
 import { shouldSuppressTap } from '../utils/swipeGuard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -37,13 +38,16 @@ export default function DashboardScreen() {
   // Highlight filter (default OFF = show all gappers)
   const [highlightOnly, setHighlightOnly] = useState(false);
 
+  // Info modal state
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+
   // Stock detail modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
-  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number } | null>(null);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number; floatShares?: number | null } | null>(null);
 
-  const openDetailModal = (symbol: string, name: string, price: number) => {
+  const openDetailModal = (symbol: string, name: string, price: number, floatShares?: number | null) => {
     if (shouldSuppressTap()) return;
-    setDetailStock({ symbol, name, price });
+    setDetailStock({ symbol, name, price, floatShares });
     setDetailModalVisible(true);
   };
 
@@ -76,9 +80,10 @@ export default function DashboardScreen() {
   };
 
   const formatFloat = (shares: number | null): string => {
-    if (shares === null || shares === undefined) return 'N/A';
-    if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
-    return `${(shares / 1000).toFixed(0)}K`;
+    if (shares === null || shares === undefined || shares >= 1_000_000_000) return 'N/A';
+    if (shares >= 1_000_000) return `${(shares / 1_000_000).toFixed(1)}M`;
+    if (shares >= 1_000) return `${(shares / 1_000).toFixed(0)}K`;
+    return `${shares}`;
   };
 
   const formatTime = (date: Date | null): string => {
@@ -127,7 +132,7 @@ export default function DashboardScreen() {
     return (
     <TouchableOpacity
       activeOpacity={0.7}
-      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
     >
       <View style={[
         styles.splitCard,
@@ -159,7 +164,7 @@ export default function DashboardScreen() {
     return (
     <TouchableOpacity
       activeOpacity={0.7}
-      onPress={() => openDetailModal(item.symbol, item.name, item.price)}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
     >
       <View style={[
         styles.splitCard,
@@ -182,7 +187,15 @@ export default function DashboardScreen() {
           ]}>
             {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
           </Text>
-          <Text style={styles.splitStat}>{formatFloat(item.float_shares)}</Text>
+          <Text style={styles.splitStat}>
+            {item.volume_delta !== null && item.volume_delta !== undefined
+              ? item.volume_delta >= 1_000_000
+                ? `${(item.volume_delta / 1_000_000).toFixed(1)}M vol`
+                : item.volume_delta >= 1000
+                  ? `${(item.volume_delta / 1000).toFixed(1)}K vol`
+                  : `${item.volume_delta} vol`
+              : '--'}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -351,6 +364,9 @@ export default function DashboardScreen() {
           <FontAwesome6 name="fire-flame-simple" size={10} color="#FF9500" /><Text style={styles.legendText}> 5-10m  </Text>
           <FontAwesome6 name="snowflake" size={9} color="#6B7280" /><Text style={styles.legendText}> 10m+</Text>
         </View>
+        <TouchableOpacity style={styles.legendInfoButton} onPress={() => setInfoModalVisible(true)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <FontAwesome6 name="circle-info" size={14} color="#4ade80" />
+        </TouchableOpacity>
       </View>
 
       {/* Stock Detail Modal */}
@@ -359,9 +375,13 @@ export default function DashboardScreen() {
         symbol={detailStock?.symbol || ''}
         companyName={detailStock?.name}
         currentPrice={detailStock?.price}
+        floatShares={detailStock?.floatShares}
         haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
         onClose={closeDetailModal}
       />
+
+      {/* Dashboard Info Modal */}
+      <DashboardInfoModal visible={infoModalVisible} onClose={() => setInfoModalVisible(false)} />
     </View>
   );
 }
@@ -591,9 +611,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   legend: {
-    padding: 8,
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
+    padding: 8,
+    paddingHorizontal: 12,
     backgroundColor: '#0f0f1a',
+  },
+  legendInfoButton: {
+    position: 'absolute',
+    right: 12,
   },
   legendText: {
     fontSize: 9,

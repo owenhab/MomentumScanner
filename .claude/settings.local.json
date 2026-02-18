@@ -48,7 +48,8 @@
       "WebFetch(domain:www.nasdaqtrader.com)",
       "WebFetch(domain:www.nyse.com)",
       "WebFetch(domain:www.haltalerts.org)",
-      "Bash(\"frontend/node_modules/.bin/tsc\" --noEmit --project convex/tsconfig.json)"
+      "Bash(\"frontend/node_modules/.bin/tsc\" --noEmit --project convex/tsconfig.json)",
+      "WebFetch(domain:docs.alpaca.markets)"
     ]
   }
 }

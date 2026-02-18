@@ -38,6 +38,7 @@ import {
   MAX_CANDLE_OUTLIERS,
   MIN_PULLBACK_PCT,
   RETRIGGER_MOVE_PCT,
+  MOMENTUM_RENOTIFY_GAP_PERCENT,
 } from "./lib/config";
 
 // ============================================
@@ -108,9 +109,9 @@ export const runMomentumScan = internalAction({
       const trackingArr = await ctx.runQuery(
         internal.scanningQueries.getMomentumTracking
       );
-      const existingTracking: Record<string, { firstSeen: number; hotPrice: number }> = {};
+      const existingTracking: Record<string, { firstSeen: number; hotPrice: number; lastNotifiedAt?: number; lastNotifiedGapPercent?: number }> = {};
       for (const t of trackingArr) {
-        existingTracking[t.symbol] = { firstSeen: t.firstSeen, hotPrice: t.hotPrice };
+        existingTracking[t.symbol] = { firstSeen: t.firstSeen, hotPrice: t.hotPrice, lastNotifiedAt: t.lastNotifiedAt, lastNotifiedGapPercent: t.lastNotifiedGapPercent };
       }
 
       // Get existing price history for 5-min change via compact snapshots
@@ -165,6 +166,8 @@ export const runMomentumScan = internalAction({
         symbol: string;
         firstSeen: number;
         hotPrice: number;
+        lastNotifiedAt?: number;
+        lastNotifiedGapPercent?: number;
       }> = [];
 
       const provenMoverUpdates: string[] = [];
@@ -283,12 +286,16 @@ export const runMomentumScan = internalAction({
         let hotPrice: number;
         let isNewStock = false;
         let isHotAgain = false;
+        let lastNotifiedAt = existingTrack?.lastNotifiedAt;
+        let lastNotifiedGapPercent = existingTrack?.lastNotifiedGapPercent;
 
         if (!existingTrack) {
-          // New stock
+          // New stock — first time above 20%
           firstSeen = now;
           hotPrice = price;
           isNewStock = true;
+          lastNotifiedAt = now;
+          lastNotifiedGapPercent = gapPercent;
         } else {
           firstSeen = existingTrack.firstSeen;
           hotPrice = existingTrack.hotPrice;
@@ -299,12 +306,20 @@ export const runMomentumScan = internalAction({
             if (percentGain >= HOT_RESET_PERCENT) {
               firstSeen = now;
               hotPrice = price;
-              isHotAgain = true;
+
+              // Only notify if gap% has increased 10%+ since last notification
+              // This prevents spam when a stock rides the 20% threshold
+              const gapIncrease = gapPercent - (lastNotifiedGapPercent ?? 0);
+              if (gapIncrease >= MOMENTUM_RENOTIFY_GAP_PERCENT) {
+                isHotAgain = true;
+                lastNotifiedAt = now;
+                lastNotifiedGapPercent = gapPercent;
+              }
             }
           }
         }
 
-        trackingUpdates.push({ symbol, firstSeen, hotPrice });
+        trackingUpdates.push({ symbol, firstSeen, hotPrice, lastNotifiedAt, lastNotifiedGapPercent });
 
         // Track as proven mover if meets highlight criteria
         if (meetsHighlightCriteria) {
@@ -525,7 +540,7 @@ export const runRapidScan = internalAction({
         isHot: boolean;
         meetsHighlightCriteria: boolean;
         hasFreshNews: boolean;
-        triggerType: "rapid" | "stability";
+        triggerType: "rapid" | "stability" | "continuation" | "consolidation";
       }> = [];
 
       const trackingUpdates: Array<{
@@ -593,7 +608,7 @@ export const runRapidScan = internalAction({
         // Dual-path detection gate
         // Rapid path: 7%+ move (no pre-spike check needed)
         // Stability path: 5-7% move with dual-filter — overall range ≤ 3% AND candle-to-candle flatness
-        let triggerType: "rapid" | "stability" | null = null;
+        let triggerType: "rapid" | "stability" | "continuation" | "consolidation" | null = null;
 
         if (Math.abs(change2min) >= MIN_2MIN_CHANGE) {
           // Rapid path: 7%+ move
@@ -669,6 +684,8 @@ export const runRapidScan = internalAction({
 
           if (continuationLeg || consolidationRetrigger) {
             isHot = true;
+            // Override triggerType with re-trigger subtype (continuation takes priority)
+            triggerType = continuationLeg ? "continuation" : "consolidation";
           } else {
             continue; // not a new move — already logged or still consolidating
           }

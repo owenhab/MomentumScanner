@@ -6,6 +6,7 @@
 
 import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { MAX_RAPID_RESULTS } from "./lib/config";
 
 // ============================================
 // SCAN STATE QUERIES
@@ -73,6 +74,8 @@ export const getMomentumTracking = internalQuery({
       symbol: t.symbol,
       firstSeen: t.firstSeen,
       hotPrice: t.hotPrice,
+      lastNotifiedAt: t.lastNotifiedAt,
+      lastNotifiedGapPercent: t.lastNotifiedGapPercent,
     }));
   },
 });
@@ -104,6 +107,8 @@ export const updateMomentumTrackingBatch = internalMutation({
         symbol: v.string(),
         firstSeen: v.number(),
         hotPrice: v.number(),
+        lastNotifiedAt: v.optional(v.number()),
+        lastNotifiedGapPercent: v.optional(v.number()),
       })
     ),
     currentSymbols: v.array(v.string()),
@@ -122,6 +127,8 @@ export const updateMomentumTrackingBatch = internalMutation({
         await ctx.db.patch(existing._id, {
           firstSeen: update.firstSeen,
           hotPrice: update.hotPrice,
+          lastNotifiedAt: update.lastNotifiedAt,
+          lastNotifiedGapPercent: update.lastNotifiedGapPercent,
         });
       } else {
         await ctx.db.insert("momentumTracking", update);
@@ -472,13 +479,27 @@ export const writeRapidHits = internalMutation({
         isHot: v.boolean(),
         meetsHighlightCriteria: v.boolean(),
         hasFreshNews: v.boolean(),
-        triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"))),
+        triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"), v.literal("continuation"), v.literal("consolidation"))),
       })
     ),
   },
   handler: async (ctx, args) => {
     for (const hit of args.hits) {
       await ctx.db.insert("rapidResults", hit);
+    }
+
+    // Cap rapid results at MAX_RAPID_RESULTS by removing oldest entries
+    const all = await ctx.db
+      .query("rapidResults")
+      .withIndex("by_firstSeen")
+      .order("asc")
+      .collect();
+
+    if (all.length > MAX_RAPID_RESULTS) {
+      const toRemove = all.slice(0, all.length - MAX_RAPID_RESULTS);
+      for (const entry of toRemove) {
+        await ctx.db.delete(entry._id);
+      }
     }
   },
 });

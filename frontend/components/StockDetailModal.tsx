@@ -68,6 +68,7 @@ type StockDetailModalProps = {
   symbol: string;
   companyName?: string;
   currentPrice?: number;
+  floatShares?: number | null;
   haltInfo?: ActiveHalt;
   onClose: () => void;
 };
@@ -86,6 +87,7 @@ export default function StockDetailModal({
   symbol,
   companyName,
   currentPrice,
+  floatShares,
   haltInfo,
   onClose,
 }: StockDetailModalProps) {
@@ -171,6 +173,13 @@ export default function StockDetailModal({
   const formatNumber = (val: number | null, decimals: number = 2): string => {
     if (val === null || val === undefined) return '--';
     return val.toFixed(decimals);
+  };
+
+  const formatFloat = (shares: number | null | undefined): string => {
+    if (shares === null || shares === undefined || shares >= 1_000_000_000) return 'N/A';
+    if (shares >= 1_000_000) return `${(shares / 1_000_000).toFixed(1)}M`;
+    if (shares >= 1_000) return `${(shares / 1_000).toFixed(0)}K`;
+    return `${shares}`;
   };
 
   const formatVolume = (vol: number | null): string => {
@@ -376,9 +385,10 @@ export default function StockDetailModal({
                 )}
               </View>
 
-              {/* Volume */}
+              {/* Volume & Float */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Volume</Text>
+                <Text style={styles.sectionTitle}>Volume & Float</Text>
+                {renderStatRow('Float', formatFloat(floatShares))}
                 {renderStatRow('Volume', formatVolume(detail.volume))}
                 {renderStatRow('Avg Volume', formatVolume(detail.avgVolume))}
                 {detail.volume && detail.avgVolume && detail.avgVolume > 0 ? (

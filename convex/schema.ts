@@ -71,7 +71,7 @@ export default defineSchema({
     isHot: v.boolean(),
     meetsHighlightCriteria: v.boolean(),
     hasFreshNews: v.boolean(),
-    triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"))),
+    triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"), v.literal("continuation"), v.literal("consolidation"))),
   })
     .index("by_symbol", ["symbol"])
     .index("by_firstSeen", ["firstSeen"])
@@ -117,6 +117,8 @@ export default defineSchema({
     symbol: v.string(),
     firstSeen: v.number(),
     hotPrice: v.number(),
+    lastNotifiedAt: v.optional(v.number()),
+    lastNotifiedGapPercent: v.optional(v.number()),
   }).index("by_symbol", ["symbol"]),
 
   // ============================================
