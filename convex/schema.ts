@@ -224,9 +224,10 @@ export default defineSchema({
     .index("by_fetchedAt", ["fetchedAt"]),
 
   // ============================================
-  // TRADE HALTS CACHE
+  // TRADE HALTS (with history)
   // Refreshed every 60 seconds via cron during active hours.
   // Sources: NYSE CSV (primary) + NASDAQ RSS (enrichment)
+  // Active halts are upserted; resumed halts are kept for the halt screen.
   // ============================================
   tradeHalts: defineTable({
     symbol: v.string(),
@@ -239,7 +240,10 @@ export default defineSchema({
     resumptionTime: v.optional(v.string()),
     estimatedResumption: v.string(),
     fetchedAt: v.number(),
+    status: v.optional(v.union(v.literal("active"), v.literal("resumed"))),
+    resumedAt: v.optional(v.number()),
   })
     .index("by_symbol", ["symbol"])
-    .index("by_fetchedAt", ["fetchedAt"]),
+    .index("by_fetchedAt", ["fetchedAt"])
+    .index("by_status", ["status"]),
 });

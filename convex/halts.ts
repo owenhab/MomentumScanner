@@ -10,7 +10,7 @@
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { isWithinActiveHours, getEasternTime } from "./lib/market";
+import { getEasternTime } from "./lib/market";
 import { getReasonText, getEstimatedResumption } from "./lib/haltUtils";
 
 // ============================================
@@ -341,7 +341,11 @@ export const fetchHaltData = internalAction({
     triggeredBy: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    if (!isWithinActiveHours()) return;
+    // Wider window than normal scanning: 4 AM - 8 PM ET
+    // Halts can occur in premarket/afterhours (company-requested news halts)
+    const et = getEasternTime();
+    const etMinutes = et.getHours() * 60 + et.getMinutes();
+    if (etMinutes < 240 || etMinutes >= 1200) return; // 4:00 AM - 8:00 PM ET
 
     const source = args.triggeredBy ?? "cron";
     console.log(`[HALT FETCH] Source: ${source}`);

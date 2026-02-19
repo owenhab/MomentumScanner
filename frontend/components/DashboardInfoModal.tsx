@@ -83,16 +83,8 @@ export default function DashboardInfoModal({ visible, onClose }: DashboardInfoMo
             <View style={styles.divider} />
             <Text style={styles.sectionTitle}>"Setups" Filter</Text>
             <Text style={styles.sectionDesc}>
-              The All/Setups toggle filters both panels to only show high-quality setups:
+              The All/Setups toggle filters both panels to only show stocks that appear in both the Momentum and Rapid scanners at the same time — indicating strong momentum with a recent rapid move.
             </Text>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Momentum Setups</Text>
-              <Text style={styles.filterDesc}>Gap 20%+, RVol 5x+, Float &lt;10M, Price $0.50-$20</Text>
-            </View>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Rapid Setups</Text>
-              <Text style={styles.filterDesc}>7%+ in 2 min, Float &lt;10M, Price $0.50-$20</Text>
-            </View>
 
             {/* Heat Icons */}
             <View style={styles.divider} />
@@ -124,7 +116,7 @@ export default function DashboardInfoModal({ visible, onClose }: DashboardInfoMo
               <View style={[styles.badge, { backgroundColor: '#4ade80' }]}>
                 <Text style={[styles.badgeText, { color: '#000' }]}>SETUP</Text>
               </View>
-              <Text style={styles.badgeDesc}>Meets all highlight criteria (float, volume, price)</Text>
+              <Text style={styles.badgeDesc}>Appears in both Momentum and Rapid scanners</Text>
             </View>
             <View style={styles.badgeRow}>
               <View style={[styles.badge, { backgroundColor: '#ef4444' }]}>

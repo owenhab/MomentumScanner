@@ -125,4 +125,11 @@ crons.interval(
   internal.cleanup.scanStates
 );
 
+// Cleanup resumed halts: every 2 hours
+crons.interval(
+  "cleanup resumed halts",
+  { hours: 2 },
+  internal.cleanup.resumedHalts
+);
+
 export default crons;

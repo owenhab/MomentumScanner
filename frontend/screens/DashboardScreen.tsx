@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -58,19 +58,29 @@ export default function DashboardScreen() {
 
   const isRefreshing = momentumLoading || rapidLoading;
 
-  // Filter momentum results based on highlight toggle
+  // Build a Set of symbols that appear in BOTH scanners (cross-scanner highlight)
+  const crossScannerSymbols = useMemo(() => {
+    const momentumSymbols = new Set(momentumResults.map(r => r.symbol));
+    const cross = new Set<string>();
+    for (const r of rapidResults) {
+      if (momentumSymbols.has(r.symbol)) cross.add(r.symbol);
+    }
+    return cross;
+  }, [momentumResults, rapidResults]);
+
+  // Filter momentum results based on highlight toggle (cross-scanner: in both lists)
   const displayMomentumResults = highlightOnly
-    ? momentumResults.filter(r => r.meets_highlight_criteria)
+    ? momentumResults.filter(r => crossScannerSymbols.has(r.symbol))
     : momentumResults;
 
-  // Filter rapid results based on highlight toggle
+  // Filter rapid results based on highlight toggle (cross-scanner: in both lists)
   const displayRapidResults = highlightOnly
-    ? rapidResults.filter(r => r.meets_highlight_criteria)
+    ? rapidResults.filter(r => crossScannerSymbols.has(r.symbol))
     : rapidResults;
 
   // Count highlighted stocks for display
-  const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
-  const rapidHighlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
+  const highlightedCount = momentumResults.filter(r => crossScannerSymbols.has(r.symbol)).length;
+  const rapidHighlightedCount = rapidResults.filter(r => crossScannerSymbols.has(r.symbol)).length;
 
   const getHeatIcon = (seconds: number) => {
     if (seconds < 60) return <FontAwesome6 name="fire" size={16} color="#FF2D00" />;
@@ -136,14 +146,14 @@ export default function DashboardScreen() {
     >
       <View style={[
         styles.splitCard,
-        item.meets_highlight_criteria && styles.splitCardHighlighted
+        crossScannerSymbols.has(item.symbol) && styles.splitCardHighlighted
       ]}>
         <View style={styles.splitHeader}>
           <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
-          {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+          {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
         </View>
@@ -169,14 +179,14 @@ export default function DashboardScreen() {
       <View style={[
         styles.splitCard,
         item.is_hot && styles.splitCardHot,
-        item.meets_highlight_criteria && styles.splitCardHighlighted
+        crossScannerSymbols.has(item.symbol) && styles.splitCardHighlighted
       ]}>
         <View style={styles.splitHeader}>
           <View style={styles.heatIcon}>{item.is_hot ? <FontAwesome6 name="fire" size={16} color="#FF2D00" /> : getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
-          {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+          {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
         </View>
@@ -220,7 +230,7 @@ export default function DashboardScreen() {
       <View style={styles.panelSubheader}>
         <Text style={styles.panelCriteria}>
           {highlightOnly
-            ? `${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ • RVol 5x+ • Float <10M`
+            ? 'Also on Rapid scanner'
             : `All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
           }
         </Text>
@@ -247,8 +257,8 @@ export default function DashboardScreen() {
       <View style={styles.panelSubheader}>
         <Text style={styles.panelCriteria}>
           {highlightOnly
-            ? '7%+ in 2min • Float <10M • $0.50-$20'
-            : '7%+ in 2min • Setup: Float <10M'
+            ? 'Also on Momentum scanner'
+            : '7%+ in 2min'
           }
         </Text>
         <Text style={styles.panelTime}>{formatTime(rapidLastUpdate)}</Text>

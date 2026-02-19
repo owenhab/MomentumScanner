@@ -23,6 +23,7 @@ import SetupScreen from './screens/SetupScreen';
 import DashboardScreen from './screens/DashboardScreen';
 import MomentumScreen from './screens/MomentumScreen';
 import RapidMoverScreen from './screens/RapidMoverScreen';
+import HaltScreen from './screens/HaltScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import { onTouchStart, onTouchMove, onTouchEnd } from './utils/swipeGuard';
 
@@ -55,6 +56,7 @@ export type TabParamList = {
   Dashboard: undefined;
   Momentum: undefined;
   Rapid: undefined;
+  Halts: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -110,6 +112,20 @@ function RapidTab() {
     >
       <TabHeader title="Rapid" />
       <RapidMoverScreen />
+    </View>
+  );
+}
+
+function HaltTab() {
+  return (
+    <View
+      style={{ flex: 1 }}
+      onTouchStart={(e) => onTouchStart(e.nativeEvent.pageX)}
+      onTouchMove={(e) => onTouchMove(e.nativeEvent.pageX)}
+      onTouchEnd={() => onTouchEnd()}
+    >
+      <TabHeader title="Halts" />
+      <HaltScreen />
     </View>
   );
 }
@@ -180,6 +196,14 @@ function MainTabs() {
           options={{
             title: 'Rapid',
             tabBarIcon: ({ focused }) => <FontAwesome6 name="bolt-lightning" size={20} color="#FBBF24" style={{ opacity: focused ? 1 : 0.5 }} />,
+          }}
+        />
+        <Tab.Screen
+          name="Halts"
+          component={HaltTab}
+          options={{
+            title: 'Halts',
+            tabBarIcon: ({ focused }) => <FontAwesome6 name="circle-pause" size={20} color="#ef4444" style={{ opacity: focused ? 1 : 0.5 }} />,
           }}
         />
       </Tab.Navigator>

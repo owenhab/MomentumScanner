@@ -67,6 +67,24 @@ export type ActiveHalt = {
   estimatedResumption: string;
 };
 
+export type HaltScreenItem = {
+  symbol: string;
+  name: string;
+  exchange?: string;
+  haltDate: string;
+  haltTime: string;
+  reasonCode?: string;
+  reasonText: string;
+  resumptionTime?: string;
+  estimatedResumption: string;
+  resumedAt?: number;
+};
+
+export type HaltScreenData = {
+  active: HaltScreenItem[];
+  resumed: HaltScreenItem[];
+};
+
 // Notification callback type
 type NotificationCallback = {
   onNewStock: (scanner: 'momentum' | 'rapid', symbol: string, price: number, changePercent: number) => void;
@@ -90,6 +108,10 @@ type ScannerContextType = {
   activeHalts: Map<string, ActiveHalt>;
   haltsLoading: boolean;
 
+  // Halt screen data (active + resumed)
+  haltScreenData: HaltScreenData | null;
+  haltScreenLoading: boolean;
+
   // Shared
   marketMode: string;
   hasApiKey: boolean;
@@ -111,6 +133,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   const rawMomentumResults = useQuery(api.momentum.getResults);
   const rawRapidResults = useQuery(api.rapid.getResults);
   const rawHaltData = useQuery(api.haltQueries.getActiveHalts);
+  const rawHaltScreenData = useQuery(api.haltQueries.getHaltScreenData);
 
   // Local state for processed results (with is_new / is_hot_again tracking)
   const [momentumResults, setMomentumResults] = useState<MomentumResult[]>([]);
@@ -266,9 +289,16 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     return map;
   }, [rawHaltData]);
 
+  // Build halt screen data
+  const haltScreenData = useMemo<HaltScreenData | null>(() => {
+    if (!rawHaltScreenData) return null;
+    return rawHaltScreenData as HaltScreenData;
+  }, [rawHaltScreenData]);
+
   const momentumLoading = rawMomentumResults === undefined;
   const rapidLoading = rawRapidResults === undefined;
   const haltsLoading = rawHaltData === undefined;
+  const haltScreenLoading = rawHaltScreenData === undefined;
 
   return (
     <ScannerContext.Provider
@@ -283,6 +313,8 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
         rapidError,
         activeHalts,
         haltsLoading,
+        haltScreenData,
+        haltScreenLoading,
         marketMode,
         hasApiKey: true, // Always true with Convex (key is server-side env var)
         refreshMomentum,

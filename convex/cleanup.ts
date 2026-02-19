@@ -152,6 +152,26 @@ export const rapidResults = internalMutation({
 });
 
 /**
+ * Remove resumed halts older than 12 hours.
+ * Keeps the table tidy while preserving the current day's halt history.
+ */
+export const resumedHalts = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+
+    const allHalts = await ctx.db.query("tradeHalts").collect();
+    const oldResumed = allHalts.filter(
+      (h) => h.status === "resumed" && h.resumedAt && h.resumedAt < cutoff
+    );
+
+    for (const halt of oldResumed) {
+      await ctx.db.delete(halt._id);
+    }
+  },
+});
+
+/**
  * One-time utility: clear ALL running scan states.
  * Call from the Convex dashboard to unstick scans after a deploy.
  */
