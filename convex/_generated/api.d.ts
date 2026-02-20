@@ -19,6 +19,7 @@ import type * as http from "../http.js";
 import type * as lib_config from "../lib/config.js";
 import type * as lib_haltUtils from "../lib/haltUtils.js";
 import type * as lib_market from "../lib/market.js";
+import type * as lib_scannerHelpers from "../lib/scannerHelpers.js";
 import type * as lib_tradierApi from "../lib/tradierApi.js";
 import type * as market from "../market.js";
 import type * as momentum from "../momentum.js";
@@ -32,6 +33,7 @@ import type * as scanning from "../scanning.js";
 import type * as scanningQueries from "../scanningQueries.js";
 import type * as shortInterest from "../shortInterest.js";
 import type * as streaming from "../streaming.js";
+import type * as streamingScanner from "../streamingScanner.js";
 import type * as tradier from "../tradier.js";
 
 import type {
@@ -52,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   "lib/config": typeof lib_config;
   "lib/haltUtils": typeof lib_haltUtils;
   "lib/market": typeof lib_market;
+  "lib/scannerHelpers": typeof lib_scannerHelpers;
   "lib/tradierApi": typeof lib_tradierApi;
   market: typeof market;
   momentum: typeof momentum;
@@ -65,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   scanningQueries: typeof scanningQueries;
   shortInterest: typeof shortInterest;
   streaming: typeof streaming;
+  streamingScanner: typeof streamingScanner;
   tradier: typeof tradier;
 }>;
 

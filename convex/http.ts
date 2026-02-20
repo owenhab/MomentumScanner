@@ -39,6 +39,11 @@ http.route({
         quotes: body.quotes,
       });
 
+      // Run scanner evaluation on the same batch for instant frontend updates
+      await ctx.runMutation(internal.streamingScanner.evaluateStreamingBatch, {
+        quotes: body.quotes,
+      });
+
       return new Response("OK", { status: 200 });
     } catch (e: any) {
       console.error("Streaming quotes ingestion error:", e);

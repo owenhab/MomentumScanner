@@ -210,7 +210,11 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     });
 
     setMomentumResults(processedResults);
-    setMomentumLastUpdate(new Date());
+    setMomentumLastUpdate(
+      rawMomentumResults.timestamp
+        ? new Date(rawMomentumResults.timestamp)
+        : new Date()
+    );
   }, [rawMomentumResults]);
 
   // Process rapid results when Convex data updates
@@ -257,7 +261,11 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     });
 
     setRapidResults(processedResults);
-    setRapidLastUpdate(new Date());
+    setRapidLastUpdate(
+      rawRapidResults.timestamp
+        ? new Date(rawRapidResults.timestamp)
+        : new Date()
+    );
   }, [rawRapidResults]);
 
   // Fetch market mode from Convex
