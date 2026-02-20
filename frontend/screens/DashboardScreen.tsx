@@ -29,6 +29,7 @@ export default function DashboardScreen() {
     rapidLastUpdate,
     marketMode,
     activeHalts,
+    streamedSymbols,
   } = useScanner();
 
   // Panel visibility
@@ -152,6 +153,7 @@ export default function DashboardScreen() {
           <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
+          {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
@@ -185,6 +187,7 @@ export default function DashboardScreen() {
           <View style={styles.heatIcon}>{item.is_hot ? <FontAwesome6 name="fire" size={16} color="#FF2D00" /> : getHeatIcon(item.seconds_on_list)}</View>
           <Text style={styles.splitSymbol}>{item.symbol}</Text>
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
+          {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
           {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
@@ -545,6 +548,18 @@ const styles = StyleSheet.create({
     color: '#fff',
     backgroundColor: '#ef4444',
     paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+    marginRight: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
+  },
+  liveBadge: {
+    fontSize: 7,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#6366f1',
+    paddingHorizontal: 3,
     paddingVertical: 1,
     borderRadius: 3,
     marginRight: 4,

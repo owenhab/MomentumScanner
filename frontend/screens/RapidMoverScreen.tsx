@@ -29,6 +29,7 @@ export default function RapidMoverScreen() {
     refreshRapid,
     marketMode,
     activeHalts,
+    streamedSymbols,
   } = useScanner();
 
   // Highlight filter (default OFF = show all movers)
@@ -155,6 +156,7 @@ export default function RapidMoverScreen() {
                 item.meets_highlight_criteria && styles.symbolHighlight
               ]}>{item.symbol}</Text>
               {halt && <Text style={styles.haltBadge}>HALT</Text>}
+              {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
             </View>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
           </View>
@@ -744,6 +746,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
+  },
+  liveBadge: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#6366f1',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 3,
     overflow: 'hidden',
     letterSpacing: 0.5,
   },

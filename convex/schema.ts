@@ -229,6 +229,23 @@ export default defineSchema({
   // Sources: NYSE CSV (primary) + NASDAQ RSS (enrichment)
   // Active halts are upserted; resumed halts are kept for the halt screen.
   // ============================================
+  // ============================================
+  // LIVE QUOTES (from streaming bridge)
+  // Real-time price data pushed by external WebSocket bridge.
+  // Scanners prefer this over REST when fresh (< 10s old).
+  // ============================================
+  liveQuotes: defineTable({
+    symbol: v.string(),
+    price: v.number(),
+    bid: v.optional(v.number()),
+    ask: v.optional(v.number()),
+    volume: v.number(),
+    lastTradeTime: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_symbol", ["symbol"])
+    .index("by_updatedAt", ["updatedAt"]),
+
   tradeHalts: defineTable({
     symbol: v.string(),
     name: v.string(),

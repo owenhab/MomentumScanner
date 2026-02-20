@@ -96,8 +96,38 @@ export const runMomentumScan = internalAction({
       }
       const symbols = Object.keys(universe);
 
-      // Fetch all quotes
-      const allQuotes = await fetchAllQuotes(symbols, apiKey, marketMode);
+      // Fetch quotes: prefer streaming data, fall back to REST
+      const STREAMING_FRESHNESS_MS = 10_000;
+      const liveQuotesArr = await ctx.runQuery(internal.streaming.getFreshLiveQuotes, {
+        freshnessMs: STREAMING_FRESHNESS_MS,
+      });
+      const streamedSymbols = new Set(liveQuotesArr.map((q: any) => q.symbol));
+      const restSymbols = symbols.filter((s) => !streamedSymbols.has(s));
+
+      // REST fetch only for non-streamed symbols
+      const restQuotes = restSymbols.length > 0
+        ? await fetchAllQuotes(restSymbols, apiKey, marketMode)
+        : {};
+
+      // Merge: streaming data → ProcessedQuote format + REST data
+      const allQuotes: Record<string, ProcessedQuote> = {};
+      for (const lq of liveQuotesArr) {
+        allQuotes[lq.symbol] = {
+          price: lq.price,
+          last: lq.price,
+          close: null,
+          prevclose: null, // Scanner uses stockInfo.prevClose from DB
+          volume: lq.volume,
+          changePct: 0,    // Scanner calculates gap% itself
+          bid: lq.bid ?? null,
+          ask: lq.ask ?? null,
+        };
+      }
+      Object.assign(allQuotes, restQuotes);
+
+      if (streamedSymbols.size > 0) {
+        console.log(`[Momentum] ${streamedSymbols.size} streamed, ${restSymbols.length} REST`);
+      }
 
       // Get proven movers (returns array, convert to Set for fast lookups)
       const provenMoversArr = await ctx.runQuery(
@@ -487,7 +517,36 @@ export const runRapidScan = internalAction({
       }
       const symbols = Object.keys(universe);
 
-      const allQuotes = await fetchAllQuotes(symbols, apiKey, marketMode);
+      // Fetch quotes: prefer streaming data, fall back to REST
+      const STREAMING_FRESHNESS_MS_RAPID = 10_000;
+      const liveQuotesArrRapid = await ctx.runQuery(internal.streaming.getFreshLiveQuotes, {
+        freshnessMs: STREAMING_FRESHNESS_MS_RAPID,
+      });
+      const streamedSymbolsRapid = new Set(liveQuotesArrRapid.map((q: any) => q.symbol));
+      const restSymbolsRapid = symbols.filter((s) => !streamedSymbolsRapid.has(s));
+
+      const restQuotesRapid = restSymbolsRapid.length > 0
+        ? await fetchAllQuotes(restSymbolsRapid, apiKey, marketMode)
+        : {};
+
+      const allQuotes: Record<string, ProcessedQuote> = {};
+      for (const lq of liveQuotesArrRapid) {
+        allQuotes[lq.symbol] = {
+          price: lq.price,
+          last: lq.price,
+          close: null,
+          prevclose: null,
+          volume: lq.volume,
+          changePct: 0,
+          bid: lq.bid ?? null,
+          ask: lq.ask ?? null,
+        };
+      }
+      Object.assign(allQuotes, restQuotesRapid);
+
+      if (streamedSymbolsRapid.size > 0) {
+        console.log(`[Rapid] ${streamedSymbolsRapid.size} streamed, ${restSymbolsRapid.length} REST`);
+      }
 
       // Get existing tracking (array -> map)
       const rapidTrackingArr = await ctx.runQuery(

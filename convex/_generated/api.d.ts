@@ -15,6 +15,7 @@ import type * as databaseQueries from "../databaseQueries.js";
 import type * as haltQueries from "../haltQueries.js";
 import type * as halts from "../halts.js";
 import type * as health from "../health.js";
+import type * as http from "../http.js";
 import type * as lib_config from "../lib/config.js";
 import type * as lib_haltUtils from "../lib/haltUtils.js";
 import type * as lib_market from "../lib/market.js";
@@ -30,6 +31,7 @@ import type * as scannerSettings from "../scannerSettings.js";
 import type * as scanning from "../scanning.js";
 import type * as scanningQueries from "../scanningQueries.js";
 import type * as shortInterest from "../shortInterest.js";
+import type * as streaming from "../streaming.js";
 import type * as tradier from "../tradier.js";
 
 import type {
@@ -46,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   haltQueries: typeof haltQueries;
   halts: typeof halts;
   health: typeof health;
+  http: typeof http;
   "lib/config": typeof lib_config;
   "lib/haltUtils": typeof lib_haltUtils;
   "lib/market": typeof lib_market;
@@ -61,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   scanning: typeof scanning;
   scanningQueries: typeof scanningQueries;
   shortInterest: typeof shortInterest;
+  streaming: typeof streaming;
   tradier: typeof tradier;
 }>;
 

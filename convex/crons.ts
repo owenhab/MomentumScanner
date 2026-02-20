@@ -83,6 +83,13 @@ crons.cron(
 // CLEANUP CRONS
 // ============================================
 
+// Cleanup stale live quotes: every 30 seconds
+crons.interval(
+  "cleanup stale live quotes",
+  { seconds: 30 },
+  internal.streaming.cleanupStaleLiveQuotes
+);
+
 // Cleanup proven movers: daily at midnight UTC
 crons.cron(
   "cleanup proven movers",

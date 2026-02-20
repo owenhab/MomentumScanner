@@ -112,6 +112,9 @@ type ScannerContextType = {
   haltScreenData: HaltScreenData | null;
   haltScreenLoading: boolean;
 
+  // Streaming status
+  streamedSymbols: Set<string>;
+
   // Shared
   marketMode: string;
   hasApiKey: boolean;
@@ -134,6 +137,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   const rawRapidResults = useQuery(api.rapid.getResults);
   const rawHaltData = useQuery(api.haltQueries.getActiveHalts);
   const rawHaltScreenData = useQuery(api.haltQueries.getHaltScreenData);
+  const rawStreamedSymbols = useQuery(api.streaming.getStreamedSymbols);
 
   // Local state for processed results (with is_new / is_hot_again tracking)
   const [momentumResults, setMomentumResults] = useState<MomentumResult[]>([]);
@@ -295,6 +299,11 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
     return rawHaltScreenData as HaltScreenData;
   }, [rawHaltScreenData]);
 
+  // Build streamed symbols Set for O(1) lookups
+  const streamedSymbols = useMemo(() => {
+    return new Set<string>(rawStreamedSymbols ?? []);
+  }, [rawStreamedSymbols]);
+
   const momentumLoading = rawMomentumResults === undefined;
   const rapidLoading = rawRapidResults === undefined;
   const haltsLoading = rawHaltData === undefined;
@@ -315,6 +324,7 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
         haltsLoading,
         haltScreenData,
         haltScreenLoading,
+        streamedSymbols,
         marketMode,
         hasApiKey: true, // Always true with Convex (key is server-side env var)
         refreshMomentum,

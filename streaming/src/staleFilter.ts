@@ -1,0 +1,88 @@
+/**
+ * 4-layer stale data filtering for timesale events.
+ *
+ * Layer 1: Date filter — reject trades from previous calendar day
+ * Layer 2: Session filter — reject non-normal-session during market hours
+ * Layer 3: Warmup window — discard first 3s of data per symbol on connect
+ * Layer 4: Price sanity — reject extreme deviations
+ *
+ * Also handles cancel/correction flags.
+ */
+
+import { TimesaleEvent, SymbolState, MarketMode } from "./types";
+import { getTodayET, epochToDateET } from "./marketHours";
+import {
+  MAX_PREVCLOSE_DEVIATION_PCT,
+  MAX_TICK_JUMP_PCT,
+} from "./config";
+
+export type FilterResult =
+  | { accepted: true }
+  | { accepted: false; reason: string };
+
+/**
+ * Run all 4 filter layers on a timesale event.
+ * Returns accepted:true or accepted:false with reason.
+ */
+export function filterTimesale(
+  event: TimesaleEvent,
+  state: SymbolState,
+  marketMode: MarketMode
+): FilterResult {
+  // Handle cancel — always reject
+  if (event.cancel) {
+    return { accepted: false, reason: "cancelled trade" };
+  }
+
+  // Layer 1: Date filter — reject trades from previous calendar day
+  const tradeEpochMs = parseInt(event.date, 10);
+  if (isNaN(tradeEpochMs)) {
+    return { accepted: false, reason: "invalid date" };
+  }
+  const tradeDateET = epochToDateET(tradeEpochMs);
+  const todayET = getTodayET();
+  if (tradeDateET < todayET) {
+    return { accepted: false, reason: `previous day trade (${tradeDateET} < ${todayET})` };
+  }
+
+  // Layer 2: Session filter — during regular market hours, only accept normal session
+  if (marketMode === "market" && event.session !== "normal") {
+    return { accepted: false, reason: `non-normal session (${event.session}) during market hours` };
+  }
+
+  // Layer 3: Global warmup — reject all data until global warmup completes
+  // (warmup is managed by SymbolStateManager.completeGlobalWarmup())
+  if (!state.isWarmedUp) {
+    return { accepted: false, reason: "warmup window" };
+  }
+
+  // Layer 4: Price sanity checks
+  const price = event.last;
+  if (price <= 0) {
+    return { accepted: false, reason: "zero/negative price" };
+  }
+
+  // Check deviation from prevClose (if available)
+  if (state.prevClose !== null && state.prevClose > 0) {
+    const changePct = Math.abs((price - state.prevClose) / state.prevClose) * 100;
+    if (changePct > MAX_PREVCLOSE_DEVIATION_PCT) {
+      return {
+        accepted: false,
+        reason: `${changePct.toFixed(1)}% deviation from prevClose ($${state.prevClose})`,
+      };
+    }
+  }
+
+  // Check single-tick jump (if we have a recent price)
+  if (state.lastPrice !== null && state.lastPrice > 0) {
+    const tickChange = Math.abs((price - state.lastPrice) / state.lastPrice) * 100;
+    if (tickChange > MAX_TICK_JUMP_PCT) {
+      return {
+        accepted: false,
+        reason: `${tickChange.toFixed(1)}% single-tick jump ($${state.lastPrice} → $${price})`,
+      };
+    }
+  }
+
+  return { accepted: true };
+}

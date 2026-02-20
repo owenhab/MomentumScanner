@@ -25,6 +25,7 @@ export default function MomentumScreen() {
     marketMode,
     refreshMomentum,
     activeHalts,
+    streamedSymbols,
   } = useScanner();
 
   // Highlight filter (default OFF = show all gappers)
@@ -122,6 +123,7 @@ export default function MomentumScreen() {
               <Text style={styles.symbol}>{item.symbol}</Text>
               {halt && <Text style={styles.haltBadge}>HALT</Text>}
               {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
+              {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
             </View>
             <Text style={styles.stockName} numberOfLines={1}>{item.name}</Text>
           </View>
@@ -543,6 +545,17 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 4,
     overflow: 'hidden',
+  },
+  liveBadge: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#6366f1',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderRadius: 3,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
   },
   stockCardHalted: {
     borderLeftWidth: 4,
