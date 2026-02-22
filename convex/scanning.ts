@@ -25,7 +25,7 @@ import {
   MIN_2MIN_CHANGE,
   MIN_STABILITY_CHANGE,
   MIN_VOLUME_DELTA,
-  MAX_PRE_SPIKE_RANGE_PCT,
+  // MAX_PRE_SPIKE_RANGE_PCT,    // Commented out — may return
   STABILITY_WINDOW_SECONDS,
   STABILITY_SPIKE_BUFFER_SECONDS,
   RAPID_HOT_FADE_SECONDS,
@@ -34,8 +34,11 @@ import {
   PENNY_STOCK_THRESHOLD,
   LARGE_STOCK_THRESHOLD,
   MAX_PREVCLOSE_AGE_MS,
-  MAX_CANDLE_CHANGE_PCT,
-  MAX_CANDLE_OUTLIERS,
+  // MAX_CANDLE_CHANGE_PCT,      // Commented out — may return
+  // MAX_CANDLE_OUTLIERS,        // Commented out — may return
+  MAX_STABILITY_TICK_VOLUME,
+  MIN_FLAT_TICK_RATIO,
+  MIN_STABILITY_TICKS,
   MIN_PULLBACK_PCT,
   RETRIGGER_MOVE_PCT,
   MOMENTUM_RENOTIFY_GAP_PERCENT,
@@ -666,46 +669,73 @@ export const runRapidScan = internalAction({
 
         // Dual-path detection gate
         // Rapid path: 7%+ move (no pre-spike check needed)
-        // Stability path: 5-7% move with dual-filter — overall range ≤ 3% AND candle-to-candle flatness
+        // Stability path: 5-7% move with volume-based flat ticks check
         let triggerType: "rapid" | "stability" | "continuation" | "consolidation" | null = null;
 
         if (Math.abs(change2min) >= MIN_2MIN_CHANGE) {
           // Rapid path: 7%+ move
           triggerType = "rapid";
         } else if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
-          // Stability path: 5-7% move — only triggers if stock was calm right up to the spike
-          const stabilityStart = now - 120000; // -2 minutes (same window as change2min)
-          const stabilityEnd = now - STABILITY_SPIKE_BUFFER_SECONDS * 1000; // -15s (exclude the spike itself)
+          // Stability path: 5-7% move — only triggers if stock had minimal trading activity pre-spike
+          const stabilityWindowMs = STABILITY_WINDOW_SECONDS * 1000;
+          const spikeBufferMs = STABILITY_SPIKE_BUFFER_SECONDS * 1000;
+          const stabilityStart = now - stabilityWindowMs - spikeBufferMs;
+          const stabilityEnd = now - spikeBufferMs;
+
           const preSpikeEntries = symbolHistory
             .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
             .sort((a, b) => a.recordedAt - b.recordedAt);
-          const preSpikePrices = preSpikeEntries.map((e) => e.price);
 
-          if (preSpikePrices.length >= 3) {
-            const minP = Math.min(...preSpikePrices);
-            const maxP = Math.max(...preSpikePrices);
-            const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
-            if (avgP > 0) {
-              const rangePct = ((maxP - minP) / avgP) * 100;
+          // CHECK 1 (OLD — commented out, may return):
+          // Overall price range in pre-spike window must be <= MAX_PRE_SPIKE_RANGE_PCT (3%)
+          // const preSpikePrices = preSpikeEntries.map((e) => e.price);
+          // if (preSpikePrices.length >= 3) {
+          //   const minP = Math.min(...preSpikePrices);
+          //   const maxP = Math.max(...preSpikePrices);
+          //   const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
+          //   if (avgP > 0) {
+          //     const rangePct = ((maxP - minP) / avgP) * 100;
+          //     if (rangePct > MAX_PRE_SPIKE_RANGE_PCT) continue;
+          //   }
+          // }
 
-              // CHECK 1: Overall range must be ≤ MAX_PRE_SPIKE_RANGE_PCT (3%)
-              if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
-                // CHECK 2: Candle-to-candle flatness — each consecutive snapshot
-                // change must be small, allowing up to MAX_CANDLE_OUTLIERS exceptions
-                let outlierCount = 0;
-                for (let i = 1; i < preSpikePrices.length; i++) {
-                  const prev = preSpikePrices[i - 1];
-                  if (prev > 0) {
-                    const candleChange = Math.abs((preSpikePrices[i] - prev) / prev) * 100;
-                    if (candleChange > MAX_CANDLE_CHANGE_PCT) {
-                      outlierCount++;
-                    }
-                  }
-                }
+          // CHECK 2 (OLD — commented out, may return):
+          // Candle-to-candle flatness
+          // let outlierCount = 0;
+          // for (let i = 1; i < preSpikePrices.length; i++) {
+          //   const prev = preSpikePrices[i - 1];
+          //   if (prev > 0) {
+          //     const candleChange = Math.abs((preSpikePrices[i] - prev) / prev) * 100;
+          //     if (candleChange > MAX_CANDLE_CHANGE_PCT) {
+          //       outlierCount++;
+          //     }
+          //   }
+          // }
+          // if (outlierCount > MAX_CANDLE_OUTLIERS) continue;
 
-                if (outlierCount <= MAX_CANDLE_OUTLIERS) {
-                  triggerType = "stability";
-                }
+          // CHECK (NEW): Volume-based flat ticks.
+          // For each consecutive pair of snapshots, compute volume delta (cumulative vol).
+          // If volume deltas are consistently very small, the stock had minimal trading
+          // activity — a "flat line" on the chart pre-spike.
+          const entriesWithVolume = preSpikeEntries.filter(
+            (e) => e.volume !== undefined && e.volume !== null
+          );
+
+          if (entriesWithVolume.length >= 2) {
+            const volumeDeltas: number[] = [];
+            for (let i = 1; i < entriesWithVolume.length; i++) {
+              const delta = (entriesWithVolume[i].volume ?? 0) - (entriesWithVolume[i - 1].volume ?? 0);
+              // Volume is cumulative, so delta should be >= 0.
+              // Clamp negative deltas to 0 (can happen on data gaps).
+              volumeDeltas.push(Math.max(0, delta));
+            }
+
+            if (volumeDeltas.length >= MIN_STABILITY_TICKS) {
+              const flatTicks = volumeDeltas.filter((d) => d <= MAX_STABILITY_TICK_VOLUME).length;
+              const flatRatio = flatTicks / volumeDeltas.length;
+
+              if (flatRatio >= MIN_FLAT_TICK_RATIO) {
+                triggerType = "stability";
               }
             }
           }

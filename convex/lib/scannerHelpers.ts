@@ -18,10 +18,14 @@ import {
   PRICE_HISTORY_MINUTES,
   MIN_2MIN_CHANGE,
   MIN_STABILITY_CHANGE,
+  STABILITY_WINDOW_SECONDS,
   STABILITY_SPIKE_BUFFER_SECONDS,
-  MAX_PRE_SPIKE_RANGE_PCT,
-  MAX_CANDLE_CHANGE_PCT,
-  MAX_CANDLE_OUTLIERS,
+  // MAX_PRE_SPIKE_RANGE_PCT,    // Commented out — may return
+  // MAX_CANDLE_CHANGE_PCT,      // Commented out — may return
+  // MAX_CANDLE_OUTLIERS,        // Commented out — may return
+  MAX_STABILITY_TICK_VOLUME,
+  MIN_FLAT_TICK_RATIO,
+  MIN_STABILITY_TICKS,
   MIN_VOLUME_DELTA,
   ACTIVITY_WINDOW_SECONDS,
   MIN_PRICE_RANGE_PCT,
@@ -225,34 +229,67 @@ export function detectTriggerType(
   }
 
   if (Math.abs(change2min) >= MIN_STABILITY_CHANGE) {
-    const stabilityStart = now - 120000;
-    const stabilityEnd = now - STABILITY_SPIKE_BUFFER_SECONDS * 1000;
+    // Stability window: STABILITY_WINDOW_SECONDS (30s) of data ending at spike buffer
+    const stabilityWindowMs = STABILITY_WINDOW_SECONDS * 1000;
+    const spikeBufferMs = STABILITY_SPIKE_BUFFER_SECONDS * 1000;
+    const stabilityStart = now - stabilityWindowMs - spikeBufferMs;
+    const stabilityEnd = now - spikeBufferMs;
+
     const preSpikeEntries = history
       .filter((e) => e.recordedAt >= stabilityStart && e.recordedAt <= stabilityEnd && e.price > 0)
       .sort((a, b) => a.recordedAt - b.recordedAt);
-    const preSpikePrices = preSpikeEntries.map((e) => e.price);
 
-    if (preSpikePrices.length >= 3) {
-      const minP = Math.min(...preSpikePrices);
-      const maxP = Math.max(...preSpikePrices);
-      const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
-      if (avgP > 0) {
-        const rangePct = ((maxP - minP) / avgP) * 100;
+    // CHECK 1 (OLD — commented out, may return):
+    // Overall price range in pre-spike window must be <= MAX_PRE_SPIKE_RANGE_PCT (3%)
+    // const preSpikePrices = preSpikeEntries.map((e) => e.price);
+    // if (preSpikePrices.length >= 3) {
+    //   const minP = Math.min(...preSpikePrices);
+    //   const maxP = Math.max(...preSpikePrices);
+    //   const avgP = preSpikePrices.reduce((a, b) => a + b, 0) / preSpikePrices.length;
+    //   if (avgP > 0) {
+    //     const rangePct = ((maxP - minP) / avgP) * 100;
+    //     if (rangePct > MAX_PRE_SPIKE_RANGE_PCT) return null;
+    //   }
+    // }
 
-        if (rangePct <= MAX_PRE_SPIKE_RANGE_PCT) {
-          let outlierCount = 0;
-          for (let i = 1; i < preSpikePrices.length; i++) {
-            const prev = preSpikePrices[i - 1];
-            if (prev > 0) {
-              const candleChange = Math.abs((preSpikePrices[i] - prev) / prev) * 100;
-              if (candleChange > MAX_CANDLE_CHANGE_PCT) {
-                outlierCount++;
-              }
-            }
-          }
-          if (outlierCount <= MAX_CANDLE_OUTLIERS) {
-            return "stability";
-          }
+    // CHECK 2 (OLD — commented out, may return):
+    // Candle-to-candle flatness — each consecutive snapshot price change
+    // must be small, allowing up to MAX_CANDLE_OUTLIERS exceptions.
+    // let outlierCount = 0;
+    // for (let i = 1; i < preSpikePrices.length; i++) {
+    //   const prev = preSpikePrices[i - 1];
+    //   if (prev > 0) {
+    //     const candleChange = Math.abs((preSpikePrices[i] - prev) / prev) * 100;
+    //     if (candleChange > MAX_CANDLE_CHANGE_PCT) {
+    //       outlierCount++;
+    //     }
+    //   }
+    // }
+    // if (outlierCount > MAX_CANDLE_OUTLIERS) return null;
+
+    // CHECK (NEW): Volume-based flat ticks.
+    // For each consecutive pair of snapshots, compute volume delta (cumulative vol).
+    // If volume deltas are consistently very small, the stock had minimal trading
+    // activity — a "flat line" on the chart pre-spike.
+    const entriesWithVolume = preSpikeEntries.filter(
+      (e) => e.volume !== undefined && e.volume !== null
+    );
+
+    if (entriesWithVolume.length >= 2) {
+      const volumeDeltas: number[] = [];
+      for (let i = 1; i < entriesWithVolume.length; i++) {
+        const delta = (entriesWithVolume[i].volume ?? 0) - (entriesWithVolume[i - 1].volume ?? 0);
+        // Volume is cumulative, so delta should be >= 0.
+        // Clamp negative deltas to 0 (can happen on data gaps).
+        volumeDeltas.push(Math.max(0, delta));
+      }
+
+      if (volumeDeltas.length >= MIN_STABILITY_TICKS) {
+        const flatTicks = volumeDeltas.filter((d) => d <= MAX_STABILITY_TICK_VOLUME).length;
+        const flatRatio = flatTicks / volumeDeltas.length;
+
+        if (flatRatio >= MIN_FLAT_TICK_RATIO) {
+          return "stability";
         }
       }
     }

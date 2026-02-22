@@ -58,8 +58,11 @@ export class ConvexPusher {
   }
 
   private async pushCycle(): Promise<void> {
-    // Prevent overlapping pushes
-    if (this.inFlight) return;
+    // Prevent overlapping pushes — previous cycle still running
+    if (this.inFlight) {
+      console.warn(`[Pusher] Skipped cycle — previous push still in flight`);
+      return;
+    }
 
     const payloads = this.collectDirty();
     if (payloads.length === 0) return;

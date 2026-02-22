@@ -73,11 +73,15 @@ export const RETRIGGER_MOVE_PCT = 7.0;        // Move % from consolidation low t
 // RAPID MOVER QUALITY FILTERS
 // ============================================
 export const MIN_VOLUME_DELTA = 5000;
-export const STABILITY_WINDOW_SECONDS = 60;
+export const STABILITY_WINDOW_SECONDS = 30;
 export const STABILITY_SPIKE_BUFFER_SECONDS = 15; // Exclude last 15s from stability check (spike zone)
 export const MAX_PRE_SPIKE_RANGE_PCT = 3.0;
 export const MAX_CANDLE_CHANGE_PCT = 3.0; // Max allowed % change between consecutive snapshots in stability window
 export const MAX_CANDLE_OUTLIERS = 1; // Allow up to 1 candle to exceed MAX_CANDLE_CHANGE_PCT
+// Volume-based stability check (replaces candle-to-candle flatness)
+export const MAX_STABILITY_TICK_VOLUME = 500; // Max shares traded per ~5s tick to count as "flat"
+export const MIN_FLAT_TICK_RATIO = 0.75;      // At least 75% of ticks must be flat (volume below threshold)
+export const MIN_STABILITY_TICKS = 3;         // Minimum number of volume deltas needed to judge flatness
 export const VOLUME_HISTORY_SECONDS = 180;
 export const ACTIVITY_WINDOW_SECONDS = 10;
 export const MIN_PRICE_RANGE_PCT = 2.0;

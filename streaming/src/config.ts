@@ -24,7 +24,7 @@ export function loadConfig(): BridgeConfig {
 export const WARMUP_MS = 3_000;
 
 /** Push interval: batch and push dirty symbols to Convex every N ms */
-export const PUSH_INTERVAL_MS = 2_000;
+export const PUSH_INTERVAL_MS = 500;
 
 /** Max symbols per HTTP push (avoids mutation size limits) */
 export const MAX_SYMBOLS_PER_PUSH = 100;
