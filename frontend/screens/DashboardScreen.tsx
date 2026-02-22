@@ -36,9 +36,6 @@ export default function DashboardScreen() {
   const [showMomentum, setShowMomentum] = useState(true);
   const [showRapid, setShowRapid] = useState(true);
 
-  // Highlight filter (default OFF = show all gappers)
-  const [highlightOnly, setHighlightOnly] = useState(false);
-
   // Info modal state
   const [infoModalVisible, setInfoModalVisible] = useState(false);
 
@@ -68,20 +65,6 @@ export default function DashboardScreen() {
     }
     return cross;
   }, [momentumResults, rapidResults]);
-
-  // Filter momentum results based on highlight toggle (cross-scanner: in both lists)
-  const displayMomentumResults = highlightOnly
-    ? momentumResults.filter(r => crossScannerSymbols.has(r.symbol))
-    : momentumResults;
-
-  // Filter rapid results based on highlight toggle (cross-scanner: in both lists)
-  const displayRapidResults = highlightOnly
-    ? rapidResults.filter(r => crossScannerSymbols.has(r.symbol))
-    : rapidResults;
-
-  // Count highlighted stocks for display
-  const highlightedCount = momentumResults.filter(r => crossScannerSymbols.has(r.symbol)).length;
-  const rapidHighlightedCount = rapidResults.filter(r => crossScannerSymbols.has(r.symbol)).length;
 
   const getHeatIcon = (seconds: number) => {
     if (seconds < 60) return <FontAwesome6 name="fire" size={16} color="#FF2D00" />;
@@ -155,7 +138,6 @@ export default function DashboardScreen() {
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
-          {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
         </View>
@@ -189,7 +171,6 @@ export default function DashboardScreen() {
           {halt && <Text style={styles.haltBadge}>HALT</Text>}
           {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
           {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
-          {crossScannerSymbols.has(item.symbol) && <Text style={styles.setupBadge}>SETUP</Text>}
           <View style={styles.splitHeaderSpacer} />
           <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
         </View>
@@ -222,20 +203,12 @@ export default function DashboardScreen() {
         <Text style={styles.panelTitle}><FontAwesome6 name="arrow-trend-up" size={14} color="#818CF8" /> Momentum</Text>
         <View style={styles.panelHeaderRight}>
           {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
-          <Text style={styles.panelCount}>
-            {highlightOnly ? highlightedCount : momentumResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
-          </Text>
+          <Text style={styles.panelCount}>{momentumResults.length}</Text>
         </View>
       </View>
       <View style={styles.panelSubheader}>
         <Text style={styles.panelCriteria}>
-          {highlightOnly
-            ? 'Also on Rapid scanner'
-            : `All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
-          }
+          {`All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`}
         </Text>
         <Text style={styles.panelTime}>{formatTime(momentumLastUpdate)}</Text>
       </View>
@@ -249,21 +222,11 @@ export default function DashboardScreen() {
         <Text style={styles.panelTitle}><FontAwesome6 name="bolt-lightning" size={14} color="#FBBF24" /> Rapid</Text>
         <View style={styles.panelHeaderRight}>
           {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
-          <Text style={styles.panelCount}>
-            {highlightOnly ? rapidHighlightedCount : rapidResults.length}
-            {!highlightOnly && rapidHighlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({rapidHighlightedCount})</Text>
-            )}
-          </Text>
+          <Text style={styles.panelCount}>{rapidResults.length}</Text>
         </View>
       </View>
       <View style={styles.panelSubheader}>
-        <Text style={styles.panelCriteria}>
-          {highlightOnly
-            ? 'Also on Momentum scanner'
-            : '7%+ in 2min'
-          }
-        </Text>
+        <Text style={styles.panelCriteria}>7%+ in 2min</Text>
         <Text style={styles.panelTime}>{formatTime(rapidLastUpdate)}</Text>
       </View>
     </View>
@@ -273,17 +236,13 @@ export default function DashboardScreen() {
 
   const MomentumEmptyComponent = (
     <View style={styles.emptyPanel}>
-      <Text style={styles.emptyText}>
-        {highlightOnly ? 'No setups' : 'No gappers'}
-      </Text>
+      <Text style={styles.emptyText}>No gappers</Text>
     </View>
   );
 
   const RapidEmptyComponent = (
     <View style={styles.emptyPanel}>
-      <Text style={styles.emptyText}>
-        {highlightOnly ? 'No setups' : 'No movers'}
-      </Text>
+      <Text style={styles.emptyText}>No movers</Text>
     </View>
   );
 
@@ -309,7 +268,7 @@ export default function DashboardScreen() {
             onPress={() => setShowMomentum(!showMomentum)}
           >
             <Text style={[styles.toggleText, showMomentum && styles.toggleTextActive]}>
-              <FontAwesome6 name="arrow-trend-up" size={12} color={showMomentum ? '#818CF8' : '#888'} /> ({displayMomentumResults.length})
+              <FontAwesome6 name="arrow-trend-up" size={12} color={showMomentum ? '#818CF8' : '#888'} /> ({momentumResults.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -317,15 +276,7 @@ export default function DashboardScreen() {
             onPress={() => setShowRapid(!showRapid)}
           >
             <Text style={[styles.toggleText, showRapid && styles.toggleTextActive]}>
-              <FontAwesome6 name="bolt-lightning" size={12} color={showRapid ? '#FBBF24' : '#888'} /> ({displayRapidResults.length})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-            onPress={() => setHighlightOnly(!highlightOnly)}
-          >
-            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-              {highlightOnly ? 'Setups' : 'All'}
+              <FontAwesome6 name="bolt-lightning" size={12} color={showRapid ? '#FBBF24' : '#888'} /> ({rapidResults.length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -336,7 +287,7 @@ export default function DashboardScreen() {
         {showMomentum && (
           <View style={[styles.panel, { width: panelWidth }]}>
             <FlatList
-              data={displayMomentumResults}
+              data={momentumResults}
               renderItem={renderMomentumItem}
               keyExtractor={(item) => `mom-${item.symbol}`}
               style={styles.panelList}
@@ -350,7 +301,7 @@ export default function DashboardScreen() {
         {showRapid && (
           <View style={[styles.panel, { width: panelWidth }]}>
             <FlatList
-              data={displayRapidResults}
+              data={rapidResults}
               renderItem={renderRapidItem}
               keyExtractor={(item) => item.hit_id}
               style={styles.panelList}
@@ -531,17 +482,6 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: '#4ade80',
   },
-  setupBadge: {
-    fontSize: 8,
-    fontWeight: 'bold',
-    color: '#000',
-    backgroundColor: '#4ade80',
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    borderRadius: 3,
-    marginRight: 6,
-    overflow: 'hidden',
-  },
   haltBadge: {
     fontSize: 8,
     fontWeight: '800',
@@ -650,31 +590,5 @@ const styles = StyleSheet.create({
   legendText: {
     fontSize: 9,
     color: '#555',
-  },
-  highlightToggle: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#2a2a4a',
-  },
-  highlightToggleActive: {
-    backgroundColor: '#2a3a2a',
-    borderColor: '#4ade80',
-  },
-  highlightToggleText: {
-    color: '#666',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  highlightToggleTextActive: {
-    color: '#4ade80',
-  },
-  highlightedSubcount: {
-    color: '#4ade80',
-    fontSize: 12,
-    fontWeight: 'normal',
   },
 });

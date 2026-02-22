@@ -87,30 +87,6 @@ export default function MomentumInfoModal({ visible, onClose }: MomentumInfoModa
               The price at which the stock first appeared on the scanner. The heat timer resets when the stock moves 10% above the hot price, indicating a significant continuation.
             </Text>
 
-            {/* Setups Filter */}
-            <View style={styles.divider} />
-            <Text style={styles.sectionTitle}>"Setups" Filter</Text>
-            <Text style={styles.sectionDesc}>
-              Narrows the list to only high-quality setups matching all criteria:
-            </Text>
-
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Gap</Text>
-              <Text style={styles.filterDesc}>20%+ from previous close</Text>
-            </View>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Relative Volume</Text>
-              <Text style={styles.filterDesc}>5x or higher vs 30-day average</Text>
-            </View>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Float</Text>
-              <Text style={styles.filterDesc}>Under 10 million shares</Text>
-            </View>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Price</Text>
-              <Text style={styles.filterDesc}>Between $0.50 and $20</Text>
-            </View>
-
             {/* Heat Icons */}
             <View style={styles.divider} />
             <Text style={styles.sectionTitle}>Heat Icons</Text>
@@ -137,12 +113,6 @@ export default function MomentumInfoModal({ visible, onClose }: MomentumInfoModa
             <View style={styles.divider} />
             <Text style={styles.sectionTitle}>Badges</Text>
 
-            <View style={styles.badgeRow}>
-              <View style={[styles.badge, { backgroundColor: '#4ade80' }]}>
-                <Text style={[styles.badgeText, { color: '#000' }]}>SETUP</Text>
-              </View>
-              <Text style={styles.badgeDesc}>Meets all highlight criteria</Text>
-            </View>
             <View style={styles.badgeRow}>
               <View style={[styles.badge, { backgroundColor: '#ef4444' }]}>
                 <Text style={[styles.badgeText, { color: '#fff' }]}>HALT</Text>

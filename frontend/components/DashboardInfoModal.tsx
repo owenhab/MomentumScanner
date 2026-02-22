@@ -79,13 +79,6 @@ export default function DashboardInfoModal({ visible, onClose }: DashboardInfoMo
               </View>
             </View>
 
-            {/* Setups Filter */}
-            <View style={styles.divider} />
-            <Text style={styles.sectionTitle}>"Setups" Filter</Text>
-            <Text style={styles.sectionDesc}>
-              The All/Setups toggle filters both panels to only show stocks that appear in both the Momentum and Rapid scanners at the same time — indicating strong momentum with a recent rapid move.
-            </Text>
-
             {/* Heat Icons */}
             <View style={styles.divider} />
             <Text style={styles.sectionTitle}>Heat Icons</Text>
@@ -112,12 +105,6 @@ export default function DashboardInfoModal({ visible, onClose }: DashboardInfoMo
             <View style={styles.divider} />
             <Text style={styles.sectionTitle}>Badges</Text>
 
-            <View style={styles.badgeRow}>
-              <View style={[styles.badge, { backgroundColor: '#4ade80' }]}>
-                <Text style={[styles.badgeText, { color: '#000' }]}>SETUP</Text>
-              </View>
-              <Text style={styles.badgeDesc}>Appears in both Momentum and Rapid scanners</Text>
-            </View>
             <View style={styles.badgeRow}>
               <View style={[styles.badge, { backgroundColor: '#ef4444' }]}>
                 <Text style={[styles.badgeText, { color: '#fff' }]}>HALT</Text>

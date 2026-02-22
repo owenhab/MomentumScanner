@@ -127,10 +127,6 @@ export default function ScannerInfoModal({ visible, onClose }: ScannerInfoModalP
               <Text style={styles.filterBullet}>Activity</Text>
               <Text style={styles.filterDesc}>Price must show at least 2% range in the last 10 seconds to filter out stale quotes.</Text>
             </View>
-            <View style={styles.filterItem}>
-              <Text style={styles.filterBullet}>Highlight</Text>
-              <Text style={styles.filterDesc}>The "Setups" filter shows only stocks with float under 10M and price $0.50-$20.</Text>
-            </View>
 
             <View style={{ height: 24 }} />
           </ScrollView>

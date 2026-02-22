@@ -32,9 +32,6 @@ export default function RapidMoverScreen() {
     streamedSymbols,
   } = useScanner();
 
-  // Highlight filter (default OFF = show all movers)
-  const [highlightOnly, setHighlightOnly] = useState(false);
-
   // Symbol search filter
   const [symbolSearch, setSymbolSearch] = useState('');
 
@@ -59,19 +56,14 @@ export default function RapidMoverScreen() {
     setDetailStock(null);
   };
 
-  // Filter rapid results based on highlight toggle, symbol search, and trigger type
+  // Filter rapid results based on symbol search and trigger type
   const displayRapidResults = rapidResults.filter(r => {
-    // Apply highlight filter
-    if (highlightOnly && !r.meets_highlight_criteria) return false;
     // Apply symbol search filter (case-insensitive)
     if (symbolSearch.trim() && !r.symbol.toLowerCase().includes(symbolSearch.trim().toLowerCase())) return false;
     // Apply trigger type filter
     if (triggerTypeFilter !== "all" && r.trigger_type !== triggerTypeFilter) return false;
     return true;
   });
-
-  // Count highlighted stocks for display
-  const highlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
 
   const getMarketIcon = () => {
     switch (marketMode) {
@@ -144,17 +136,13 @@ export default function RapidMoverScreen() {
     <View style={[
       styles.stockCard,
       item.is_hot && styles.stockCardHot,
-      item.meets_highlight_criteria && styles.stockCardHighlight
     ]}>
       <View style={styles.stockHeader}>
         <View style={styles.symbolContainer}>
           <View style={styles.heatIcon}>{getHeatIcon(item)}</View>
           <View>
             <View style={styles.symbolRow}>
-              <Text style={[
-                styles.symbol,
-                item.meets_highlight_criteria && styles.symbolHighlight
-              ]}>{item.symbol}</Text>
+              <Text style={styles.symbol}>{item.symbol}</Text>
               {halt && <Text style={styles.haltBadge}>HALT</Text>}
               {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
             </View>
@@ -251,19 +239,8 @@ export default function RapidMoverScreen() {
       <View style={styles.criteriaBar}>
         <View style={styles.criteriaRow}>
           <Text style={styles.criteriaText}>
-            {getMarketIcon()} {highlightOnly
-              ? `${getMarketModeLabel()} • 5-7%+ in 2 min • Float <10M • $0.50-$20`
-              : `${getMarketModeLabel()} • 5-7%+ in 2 minutes • All floats`
-            }
+            {getMarketIcon()} {`${getMarketModeLabel()} • 5-7%+ in 2 minutes • All floats`}
           </Text>
-          <TouchableOpacity
-            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-            onPress={() => setHighlightOnly(!highlightOnly)}
-          >
-            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-              {highlightOnly ? 'Setups' : 'All'}
-            </Text>
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -316,12 +293,9 @@ export default function RapidMoverScreen() {
   const EmptyList = () => (
     <View style={styles.emptyContainer}>
       <FontAwesome6 name="bolt-lightning" size={48} color="#FBBF24" style={styles.emptyIcon} />
-      <Text style={styles.emptyTitle}>{highlightOnly ? 'No Setups' : 'No Rapid Movers'}</Text>
+      <Text style={styles.emptyTitle}>No Rapid Movers</Text>
       <Text style={styles.emptyText}>
-        {highlightOnly
-          ? 'No stocks currently meet the setup criteria. Try switching to "All Movers" to see more.'
-          : 'No stocks moving 7%+ in 2 minutes right now.\n\nNote: Needs ~2 minutes of price history to detect moves. Keep the app open.'
-        }
+        No stocks moving 7%+ in 2 minutes right now.{'\n\n'}Note: Needs ~2 minutes of price history to detect moves. Keep the app open.
       </Text>
     </View>
   );
@@ -461,11 +435,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     backgroundColor: '#1a1a1e',
   },
-  stockCardHighlight: {
-    borderColor: '#4ade80',
-    borderWidth: 2,
-    backgroundColor: '#0f1a0f',
-  },
   stockHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -490,9 +459,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
     color: '#fff',
-  },
-  symbolHighlight: {
-    color: '#4ade80',
   },
   stockName: {
     fontSize: 12,
@@ -668,27 +634,6 @@ const styles = StyleSheet.create({
   retryButtonText: {
     color: '#000',
     fontWeight: 'bold',
-  },
-  highlightToggle: {
-    backgroundColor: '#2a2a4a',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginLeft: 8,
-    borderWidth: 1,
-    borderColor: '#3a3a5a',
-  },
-  highlightToggleActive: {
-    backgroundColor: '#2a3a2a',
-    borderColor: '#4ade80',
-  },
-  highlightToggleText: {
-    color: '#666',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  highlightToggleTextActive: {
-    color: '#4ade80',
   },
   filterChipRow: {
     flexDirection: 'row',
