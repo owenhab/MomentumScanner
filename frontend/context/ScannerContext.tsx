@@ -82,6 +82,7 @@ export type HaltScreenItem = {
 
 export type HaltScreenData = {
   active: HaltScreenItem[];
+  stale: HaltScreenItem[];
   resumed: HaltScreenItem[];
 };
 

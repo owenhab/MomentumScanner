@@ -27,7 +27,7 @@ import { shouldSuppressTap } from '../utils/swipeGuard';
 
 type HaltListItem =
   | { type: 'sectionHeader'; title: string; count: number; key: string }
-  | { type: 'halt'; data: HaltScreenItem; isResumed: boolean; key: string };
+  | { type: 'halt'; data: HaltScreenItem; isResumed: boolean; isStale: boolean; key: string };
 
 // ============================================
 // HELPERS
@@ -137,7 +137,25 @@ export default function HaltScreen() {
         type: 'halt',
         data: halt,
         isResumed: false,
+        isStale: false,
         key: `active-${halt.symbol}`,
+      });
+    }
+
+    // Stale section
+    items.push({
+      type: 'sectionHeader',
+      title: 'Stale Halts',
+      count: haltScreenData.stale.length,
+      key: 'header-stale',
+    });
+    for (const halt of haltScreenData.stale) {
+      items.push({
+        type: 'halt',
+        data: halt,
+        isResumed: false,
+        isStale: true,
+        key: `stale-${halt.symbol}`,
       });
     }
 
@@ -153,6 +171,7 @@ export default function HaltScreen() {
         type: 'halt',
         data: halt,
         isResumed: true,
+        isStale: false,
         key: `resumed-${halt.symbol}-${halt.resumedAt}`,
       });
     }
@@ -166,24 +185,28 @@ export default function HaltScreen() {
 
   const renderItem = ({ item }: { item: HaltListItem }) => {
     if (item.type === 'sectionHeader') {
+      const iconName = item.title === 'Active Halts'
+        ? 'circle-pause'
+        : item.title === 'Stale Halts'
+          ? 'clock'
+          : 'circle-play';
+      const color = item.title === 'Active Halts'
+        ? '#ef4444'
+        : item.title === 'Stale Halts'
+          ? '#f59e0b'
+          : '#4ade80';
       return (
         <View style={styles.sectionHeader}>
-          <FontAwesome6
-            name={item.title === 'Active Halts' ? 'circle-pause' : 'circle-play'}
-            size={12}
-            color={item.title === 'Active Halts' ? '#ef4444' : '#4ade80'}
-          />
-          <Text style={[
-            styles.sectionTitle,
-            { color: item.title === 'Active Halts' ? '#ef4444' : '#4ade80' }
-          ]}>
+          <FontAwesome6 name={iconName} size={12} color={color} />
+          <Text style={[styles.sectionTitle, { color }]}>
             {item.title} ({item.count})
           </Text>
         </View>
       );
     }
 
-    const { data, isResumed } = item;
+    const { data, isResumed, isStale } = item;
+    const isDimmed = isResumed || isStale;
 
     return (
       <TouchableOpacity
@@ -192,16 +215,22 @@ export default function HaltScreen() {
       >
         <View style={[
           styles.stockCard,
-          isResumed ? styles.stockCardResumed : styles.stockCardActive,
+          isResumed ? styles.stockCardResumed
+            : isStale ? styles.stockCardStale
+            : styles.stockCardActive,
         ]}>
           {/* Row 1: Symbol + Reason Badge + Time */}
           <View style={styles.cardRow1}>
             <View style={styles.symbolSection}>
-              <Text style={[styles.symbol, isResumed && styles.symbolDimmed]}>
+              <Text style={[styles.symbol, isDimmed && styles.symbolDimmed]}>
                 {data.symbol}
               </Text>
               {data.reasonCode && (
-                <View style={[styles.reasonBadge, isResumed && styles.reasonBadgeDimmed]}>
+                <View style={[
+                  styles.reasonBadge,
+                  isResumed && styles.reasonBadgeDimmed,
+                  isStale && styles.reasonBadgeStale,
+                ]}>
                   <Text style={styles.reasonBadgeText}>{data.reasonCode}</Text>
                 </View>
               )}
@@ -210,26 +239,31 @@ export default function HaltScreen() {
                   <Text style={styles.resumedBadgeText}>RESUMED</Text>
                 </View>
               )}
+              {isStale && (
+                <View style={styles.staleBadge}>
+                  <Text style={styles.staleBadgeText}>STALE</Text>
+                </View>
+              )}
             </View>
-            <Text style={[styles.haltTime, isResumed && styles.textDimmed]}>
+            <Text style={[styles.haltTime, isDimmed && styles.textDimmed]}>
               {formatHaltTime(data.haltTime)}
             </Text>
           </View>
 
           {/* Row 2: Name + Exchange */}
           <View style={styles.cardRow2}>
-            <Text style={[styles.companyName, isResumed && styles.textDimmed]} numberOfLines={1}>
+            <Text style={[styles.companyName, isDimmed && styles.textDimmed]} numberOfLines={1}>
               {data.name}
             </Text>
             {data.exchange && (
-              <Text style={[styles.exchange, isResumed && styles.textDimmed]}>
+              <Text style={[styles.exchange, isDimmed && styles.textDimmed]}>
                 {data.exchange}
               </Text>
             )}
           </View>
 
           {/* Row 3: Reason text */}
-          <Text style={[styles.reasonText, isResumed && styles.textDimmed]}>
+          <Text style={[styles.reasonText, isDimmed && styles.textDimmed]}>
             {data.reasonText}
           </Text>
 
@@ -240,6 +274,11 @@ export default function HaltScreen() {
               <Text style={styles.resumeValue}>
                 {formatResumedAt(data.resumedAt ?? 0)}
               </Text>
+            </View>
+          ) : isStale ? (
+            <View style={styles.resumeRow}>
+              <Text style={styles.staleLabel}>Halted:</Text>
+              <Text style={styles.staleValue}>{data.haltDate}</Text>
             </View>
           ) : (
             <View style={styles.resumeRow}>
@@ -306,9 +345,9 @@ export default function HaltScreen() {
     );
   }
 
-  // Check if truly empty (no active and no resumed)
+  // Check if truly empty (no active, no stale, and no resumed)
   const isEmpty = !haltScreenData ||
-    (haltScreenData.active.length === 0 && haltScreenData.resumed.length === 0);
+    (haltScreenData.active.length === 0 && haltScreenData.stale.length === 0 && haltScreenData.resumed.length === 0);
 
   return (
     <View style={styles.container}>
@@ -418,6 +457,11 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderLeftColor: '#ef4444',
   },
+  stockCardStale: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#f59e0b',
+    opacity: 0.7,
+  },
   stockCardResumed: {
     borderLeftWidth: 4,
     borderLeftColor: '#2a2a4a',
@@ -453,6 +497,9 @@ const styles = StyleSheet.create({
   reasonBadgeDimmed: {
     backgroundColor: '#7f1d1d',
   },
+  reasonBadgeStale: {
+    backgroundColor: '#92400e',
+  },
   reasonBadgeText: {
     color: '#fff',
     fontSize: 10,
@@ -467,6 +514,17 @@ const styles = StyleSheet.create({
   },
   resumedBadgeText: {
     color: '#4ade80',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  staleBadge: {
+    backgroundColor: '#78350f',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  staleBadgeText: {
+    color: '#f59e0b',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -530,6 +588,16 @@ const styles = StyleSheet.create({
   resumeValue: {
     fontSize: 11,
     color: '#86efac',
+    fontFamily: 'monospace',
+  },
+  staleLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#f59e0b',
+  },
+  staleValue: {
+    fontSize: 11,
+    color: '#fbbf24',
     fontFamily: 'monospace',
   },
 

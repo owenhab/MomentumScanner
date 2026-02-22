@@ -65,6 +65,17 @@ export default function HaltInfoModal({ visible, onClose }: HaltInfoModalProps) 
             </View>
 
             <View style={styles.divider} />
+            <Text style={[styles.sectionTitle, { color: '#f59e0b' }]}>Stale Halts</Text>
+            <View style={styles.infoRow}>
+              <View style={[styles.infoIcon, { backgroundColor: '#2a1f10' }]}>
+                <FontAwesome6 name="clock" size={12} color="#f59e0b" />
+              </View>
+              <Text style={styles.infoDesc}>
+                Halts from a previous trading day that are still active. These are typically regulatory suspensions (H10, H9) or news-pending halts that carried over overnight.
+              </Text>
+            </View>
+
+            <View style={styles.divider} />
             <Text style={styles.sectionTitle}>Resumed</Text>
             <View style={styles.infoRow}>
               <View style={[styles.infoIcon, { backgroundColor: '#102a18' }]}>

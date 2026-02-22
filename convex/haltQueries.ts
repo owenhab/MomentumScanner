@@ -105,7 +105,7 @@ export const getActiveHalts = query({
 });
 
 // ============================================
-// PUBLIC QUERY: halt screen data (active + resumed)
+// PUBLIC QUERY: halt screen data (active + stale + resumed)
 // ============================================
 
 export const getHaltScreenData = query({
@@ -113,7 +113,15 @@ export const getHaltScreenData = query({
   handler: async (ctx) => {
     const allHalts = await ctx.db.query("tradeHalts").collect();
 
-    const active: Array<{
+    // Today's date in ET to distinguish fresh active vs stale
+    const todayET = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      month: "2-digit",
+      day: "2-digit",
+      year: "numeric",
+    }).format(Date.now()); // → "MM/DD/YYYY" matching haltDate format
+
+    type ActiveItem = {
       symbol: string;
       name: string;
       exchange?: string;
@@ -124,7 +132,10 @@ export const getHaltScreenData = query({
       resumptionTime?: string;
       estimatedResumption: string;
       fetchedAt: number;
-    }> = [];
+    };
+
+    const active: ActiveItem[] = [];
+    const stale: ActiveItem[] = [];
 
     const resumed: Array<{
       symbol: string;
@@ -143,7 +154,7 @@ export const getHaltScreenData = query({
     for (const h of allHalts) {
       const status = h.status ?? "active";
       if (status === "active") {
-        active.push({
+        const item: ActiveItem = {
           symbol: h.symbol,
           name: h.name,
           exchange: h.exchange ?? undefined,
@@ -154,7 +165,12 @@ export const getHaltScreenData = query({
           resumptionTime: h.resumptionTime ?? undefined,
           estimatedResumption: h.estimatedResumption,
           fetchedAt: h.fetchedAt,
-        });
+        };
+        if (h.haltDate === todayET) {
+          active.push(item);
+        } else {
+          stale.push(item);
+        }
       } else {
         resumed.push({
           symbol: h.symbol,
@@ -181,10 +197,14 @@ export const getHaltScreenData = query({
     active.sort((a, b) =>
       toSortable(b.haltDate, b.haltTime).localeCompare(toSortable(a.haltDate, a.haltTime))
     );
+    // Stale: oldest first (longest-sitting halts at top)
+    stale.sort((a, b) =>
+      toSortable(a.haltDate, a.haltTime).localeCompare(toSortable(b.haltDate, b.haltTime))
+    );
     // Most recently resumed first
     resumed.sort((a, b) => b.resumedAt - a.resumedAt);
 
-    return { active, resumed };
+    return { active, stale, resumed };
   },
 });
 
