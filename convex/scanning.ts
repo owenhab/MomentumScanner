@@ -603,6 +603,7 @@ export const runRapidScan = internalAction({
         meetsHighlightCriteria: boolean;
         hasFreshNews: boolean;
         triggerType: "rapid" | "stability" | "continuation" | "consolidation";
+        consolidationLow?: number;
       }> = [];
 
       const trackingUpdates: Array<{
