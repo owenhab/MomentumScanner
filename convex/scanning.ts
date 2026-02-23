@@ -750,10 +750,12 @@ export const runRapidScan = internalAction({
         //         then made a 7%+ move from the consolidation low.
         const tracking = rapidTracking[symbol];
         let isHot = false;
+        let resolvedConsolidationLow: number | undefined;
 
         if (tracking) {
           const lastHotPrice = tracking.lastHotPrice;
           const consolidationLow = tracking.consolidationLow ?? lastHotPrice;
+          resolvedConsolidationLow = consolidationLow;
           const peakSinceTrigger = tracking.peakSinceTrigger ?? lastHotPrice;
 
           // PATH A: Continuation leg — price is 7%+ above last trigger price.
@@ -862,8 +864,8 @@ export const runRapidScan = internalAction({
           meetsHighlightCriteria: meetsHighlight,
           hasFreshNews,
           triggerType,
-          consolidationLow: triggerType === "consolidation" && tracking
-            ? tracking.consolidationLow ?? undefined
+          consolidationLow: triggerType === "consolidation"
+            ? resolvedConsolidationLow
             : undefined,
         });
 
