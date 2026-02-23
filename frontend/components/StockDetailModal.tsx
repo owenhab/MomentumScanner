@@ -19,7 +19,7 @@ import {
   Linking,
   useWindowDimensions,
 } from 'react-native';
-import { useAction } from 'convex/react';
+import { useAction, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { ActiveHalt } from '../context/ScannerContext';
 
@@ -101,6 +101,12 @@ export default function StockDetailModal({
   const getStockDetail = useAction(api.tradier.getStockDetail);
   const getNewsAction = useAction(api.news.getForSymbol);
 
+  // Reactive live quote subscription — updates instantly when streaming bridge pushes data
+  const liveQuote = useQuery(
+    api.streaming.getLiveQuote,
+    visible && symbol ? { symbol } : "skip"
+  );
+
   const fetchDetail = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -114,17 +120,6 @@ export default function StockDetailModal({
       setError(err instanceof Error ? err.message : 'Failed to fetch stock details');
     } finally {
       setLoading(false);
-    }
-  }, [symbol, getStockDetail]);
-
-  const refreshPriceData = useCallback(async () => {
-    // Silent refresh - only update price data without clearing existing data or showing loading
-    try {
-      const data = await getStockDetail({ symbol });
-      setDetail(data);
-    } catch (err) {
-      // Silently fail on auto-refresh to avoid disrupting the user
-      console.warn('Failed to refresh price data:', err);
     }
   }, [symbol, getStockDetail]);
 
@@ -142,18 +137,10 @@ export default function StockDetailModal({
 
   useEffect(() => {
     if (visible && symbol) {
-      fetchDetail();
+      fetchDetail(); // One-time REST fetch for static fields (sector, industry, 52-week, short data, etc.)
       fetchNews();
-
-      // Auto-refresh price data every 30 seconds (silently, without loading spinner)
-      const intervalId = setInterval(() => {
-        refreshPriceData();
-      }, 30000);
-
-      // Cleanup interval on unmount or when modal closes
-      return () => clearInterval(intervalId);
     }
-  }, [visible, symbol, fetchDetail, fetchNews, refreshPriceData]);
+  }, [visible, symbol, fetchDetail, fetchNews]);
 
   const formatTime = (isoTime: string): string => {
     try {
@@ -193,15 +180,22 @@ export default function StockDetailModal({
     ? EXCHANGE_NAMES[detail.exchange] || detail.exchange
     : '';
 
-  const price = detail?.last ?? currentPrice ?? null;
+  // Prefer live streaming data for price/bid/ask/volume; fall back to REST detail
+  const price = liveQuote?.price ?? detail?.last ?? currentPrice ?? null;
+  const liveBid = liveQuote?.bid ?? detail?.bid ?? null;
+  const liveAsk = liveQuote?.ask ?? detail?.ask ?? null;
+  const liveVolume = liveQuote ? liveQuote.volume : detail?.volume ?? null;
 
-  // Tradier returns null for change/changePercent outside regular hours.
-  // Fall back to computing from last vs prevClose.
-  let change = detail?.change ?? null;
-  let changePct = detail?.changePercent ?? null;
-  if (change === null && price !== null && detail?.prevClose) {
-    change = price - detail.prevClose;
-    changePct = (change / detail.prevClose) * 100;
+  // Compute change from live data (prevClose from streaming query) or fall back to REST detail
+  const prevClose = liveQuote?.prevClose ?? detail?.prevClose ?? null;
+  let change: number | null = null;
+  let changePct: number | null = null;
+  if (price !== null && prevClose) {
+    change = price - prevClose;
+    changePct = (change / prevClose) * 100;
+  } else {
+    change = detail?.change ?? null;
+    changePct = detail?.changePercent ?? null;
   }
   const isPositive = (change ?? 0) >= 0;
 
@@ -389,13 +383,13 @@ export default function StockDetailModal({
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Volume & Float</Text>
                 {renderStatRow('Float', formatFloat(floatShares))}
-                {renderStatRow('Volume', formatVolume(detail.volume))}
+                {renderStatRow('Volume', formatVolume(liveVolume))}
                 {renderStatRow('Avg Volume', formatVolume(detail.avgVolume))}
-                {detail.volume && detail.avgVolume && detail.avgVolume > 0 ? (
+                {liveVolume && detail.avgVolume && detail.avgVolume > 0 ? (
                   renderStatRow(
                     'Relative Volume',
-                    `${(detail.volume / detail.avgVolume).toFixed(2)}x`,
-                    detail.volume / detail.avgVolume >= 2 ? '#4ade80' : undefined,
+                    `${(liveVolume / detail.avgVolume).toFixed(2)}x`,
+                    liveVolume / detail.avgVolume >= 2 ? '#4ade80' : undefined,
                   )
                 ) : null}
               </View>
@@ -418,20 +412,20 @@ export default function StockDetailModal({
                 <Text style={styles.sectionTitle}>Bid / Ask</Text>
                 {renderStatRow(
                   'Bid',
-                  detail.bid !== null
-                    ? `$${formatNumber(detail.bid)}${detail.bidSize ? ` x ${detail.bidSize}` : ''}`
+                  liveBid !== null
+                    ? `$${formatNumber(liveBid)}${!liveQuote && detail.bidSize ? ` x ${detail.bidSize}` : ''}`
                     : '--',
                 )}
                 {renderStatRow(
                   'Ask',
-                  detail.ask !== null
-                    ? `$${formatNumber(detail.ask)}${detail.askSize ? ` x ${detail.askSize}` : ''}`
+                  liveAsk !== null
+                    ? `$${formatNumber(liveAsk)}${!liveQuote && detail.askSize ? ` x ${detail.askSize}` : ''}`
                     : '--',
                 )}
-                {detail.bid !== null && detail.ask !== null && detail.bid > 0 ? (
+                {liveBid !== null && liveAsk !== null && liveBid > 0 ? (
                   renderStatRow(
                     'Spread',
-                    `$${(detail.ask - detail.bid).toFixed(2)} (${(((detail.ask - detail.bid) / detail.bid) * 100).toFixed(2)}%)`,
+                    `$${(liveAsk - liveBid).toFixed(2)} (${(((liveAsk - liveBid) / liveBid) * 100).toFixed(2)}%)`,
                   )
                 ) : null}
               </View>

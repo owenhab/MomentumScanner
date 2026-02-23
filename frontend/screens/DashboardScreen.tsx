@@ -289,7 +289,7 @@ export default function DashboardScreen() {
             <FlatList
               data={momentumResults}
               renderItem={renderMomentumItem}
-              keyExtractor={(item) => `mom-${item.symbol}`}
+              keyExtractor={(item, index) => `mom-${item.symbol}-${index}`}
               style={styles.panelList}
               ListHeaderComponent={MomentumHeader}
               stickyHeaderIndices={[0]}
@@ -303,7 +303,7 @@ export default function DashboardScreen() {
             <FlatList
               data={rapidResults}
               renderItem={renderRapidItem}
-              keyExtractor={(item) => item.hit_id}
+              keyExtractor={(item, index) => `${item.hit_id}-${index}`}
               style={styles.panelList}
               ListHeaderComponent={RapidHeader}
               stickyHeaderIndices={[0]}

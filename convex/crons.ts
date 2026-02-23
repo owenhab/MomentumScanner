@@ -125,6 +125,13 @@ crons.cron(
   internal.cleanup.rapidResults
 );
 
+// Cleanup rapid tracking: daily at 8 PM CST = 2:00 UTC
+crons.cron(
+  "cleanup rapid tracking",
+  "0 2 * * *",
+  internal.cleanup.rapidTracking
+);
+
 // Cleanup old scan states: every hour
 crons.interval(
   "cleanup scan states",

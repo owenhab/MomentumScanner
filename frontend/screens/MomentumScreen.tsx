@@ -247,7 +247,7 @@ export default function MomentumScreen() {
       <FlatList
         data={momentumResults}
         renderItem={renderStockItem}
-        keyExtractor={(item) => item.symbol}
+        keyExtractor={(item, index) => `${item.symbol}-${index}`}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}

@@ -152,6 +152,20 @@ export const rapidResults = internalMutation({
 });
 
 /**
+ * Clear all rapid tracking data. Runs daily at 8 PM CST.
+ * Prevents stale tracking from prior days causing false "continuation" labels.
+ */
+export const rapidTracking = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const all = await ctx.db.query("rapidTracking").collect();
+    for (const entry of all) {
+      await ctx.db.delete(entry._id);
+    }
+  },
+});
+
+/**
  * Remove resumed halts older than 12 hours.
  * Keeps the table tidy while preserving the current day's halt history.
  */

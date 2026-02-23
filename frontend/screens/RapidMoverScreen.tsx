@@ -341,7 +341,7 @@ export default function RapidMoverScreen() {
       <FlatList
         data={displayRapidResults}
         renderItem={renderStockItem}
-        keyExtractor={(item) => item.hit_id}
+        keyExtractor={(item, index) => `${item.hit_id}-${index}`}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={EmptyList}
         contentContainerStyle={styles.listContent}

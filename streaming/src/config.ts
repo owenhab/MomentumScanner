@@ -24,7 +24,7 @@ export function loadConfig(): BridgeConfig {
 export const WARMUP_MS = 3_000;
 
 /** Push interval: batch and push dirty symbols to Convex every N ms */
-export const PUSH_INTERVAL_MS = 500;
+export const PUSH_INTERVAL_MS = 750;
 
 /** Max symbols per HTTP push (avoids mutation size limits) */
 export const MAX_SYMBOLS_PER_PUSH = 100;
@@ -42,6 +42,9 @@ export const MAX_PREVCLOSE_DEVIATION_PCT = 500;
 
 /** Price sanity: max single-tick % jump */
 export const MAX_TICK_JUMP_PCT = 50;
+
+/** Price sanity: max % a trade can be outside the bid-ask spread to still be accepted */
+export const BID_ASK_TOLERANCE_PCT = 10;
 
 /** Tradier API base URL */
 export const TRADIER_BASE_URL = "https://api.tradier.com";

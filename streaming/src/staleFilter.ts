@@ -14,6 +14,7 @@ import { getTodayET, epochToDateET } from "./marketHours";
 import {
   MAX_PREVCLOSE_DEVIATION_PCT,
   MAX_TICK_JUMP_PCT,
+  BID_ASK_TOLERANCE_PCT,
 } from "./config";
 
 export type FilterResult =
@@ -60,6 +61,20 @@ export function filterTimesale(
   const price = event.last;
   if (price <= 0) {
     return { accepted: false, reason: "zero/negative price" };
+  }
+
+  // Check bid-ask spread — reject trades far outside the quoted spread
+  const bid = event.bid;
+  const ask = event.ask;
+  if (bid > 0 && ask > 0 && ask >= bid) {
+    const spread = ask - bid;
+    const tolerance = Math.max(spread * (BID_ASK_TOLERANCE_PCT / 100), 0.01);
+    if (price < bid - tolerance || price > ask + tolerance) {
+      return {
+        accepted: false,
+        reason: `trade $${price.toFixed(2)} outside bid-ask $${bid.toFixed(2)}-$${ask.toFixed(2)} (tolerance ${tolerance.toFixed(3)})`,
+      };
+    }
   }
 
   // Check deviation from prevClose (if available)

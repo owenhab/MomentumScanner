@@ -98,17 +98,58 @@ export const getFreshLiveQuotes = internalQuery({
 });
 
 /**
- * Get the set of symbols currently being streamed (have fresh liveQuotes).
- * Used by the frontend to show a "LIVE" indicator on stock cards.
+ * Get a single symbol's live quote for reactive display (e.g. StockDetailModal).
+ * Returns price, bid, ask, volume, prevClose so the frontend can compute change/changePct.
+ * Returns null if the symbol has no live data.
+ */
+export const getLiveQuote = query({
+  args: { symbol: v.string() },
+  handler: async (ctx, args) => {
+    const quote = await ctx.db
+      .query("liveQuotes")
+      .withIndex("by_symbol", (q) => q.eq("symbol", args.symbol))
+      .first();
+
+    if (!quote) return null;
+
+    // Fetch prevClose from stocks table for change computation
+    const stock = await ctx.db
+      .query("stocks")
+      .withIndex("by_symbol", (q) => q.eq("symbol", args.symbol))
+      .first();
+
+    return {
+      price: quote.price,
+      bid: quote.bid ?? null,
+      ask: quote.ask ?? null,
+      volume: quote.volume,
+      prevClose: stock?.prevClose ?? null,
+      updatedAt: quote.updatedAt,
+    };
+  },
+});
+
+/**
+ * Get the set of symbols eligible for streaming.
+ * Used by the frontend to show a static "LIVE" badge on stock cards.
+ * Matches the same criteria as getStreamableSymbols (price $0.50-$50, float <= 20M).
  */
 export const getStreamedSymbols = query({
   args: {},
   handler: async (ctx) => {
-    const cutoff = Date.now() - 10_000; // 10s freshness
-    const allQuotes = await ctx.db.query("liveQuotes").collect();
-    return allQuotes
-      .filter((q) => q.updatedAt >= cutoff)
-      .map((q) => q.symbol);
+    const stocks = await ctx.db.query("stocks").collect();
+    return stocks
+      .filter((s) => {
+        const price = s.prevClose ?? 0;
+        const float = s.floatShares ?? Infinity;
+        return (
+          price >= PENNY_STOCK_THRESHOLD &&
+          price <= LARGE_STOCK_THRESHOLD &&
+          float > 0 &&
+          float <= STREAM_MAX_FLOAT
+        );
+      })
+      .map((s) => s.symbol);
   },
 });
 

@@ -449,8 +449,11 @@ export const writeMomentumResults = internalMutation({
       await ctx.db.delete(result._id);
     }
 
-    // Insert new results
+    // Deduplicate by symbol (keep first occurrence — results arrive sorted by gap% desc)
+    const seen = new Set<string>();
     for (const result of args.results) {
+      if (seen.has(result.symbol)) continue;
+      seen.add(result.symbol);
       await ctx.db.insert("momentumResults", {
         ...result,
         scanTimestamp: args.scanTimestamp,
@@ -485,6 +488,12 @@ export const writeRapidHits = internalMutation({
   },
   handler: async (ctx, args) => {
     for (const hit of args.hits) {
+      // Skip if hitId already exists (prevents cron/streaming race duplicates)
+      const existing = await ctx.db
+        .query("rapidResults")
+        .withIndex("by_hitId", (q) => q.eq("hitId", hit.hitId))
+        .first();
+      if (existing) continue;
       await ctx.db.insert("rapidResults", hit);
     }
 
