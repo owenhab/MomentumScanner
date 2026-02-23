@@ -215,7 +215,7 @@ export default function RapidMoverScreen() {
         )}
         {item.trigger_type === 'consolidation' && (
           <View style={styles.triggerBadgeConsolidation}>
-            <Text style={styles.triggerBadgeConsolidationText}><FontAwesome6 name="chart-bar" size={10} color="#a78bfa" /> Consolidation</Text>
+            <Text style={styles.triggerBadgeConsolidationText}><FontAwesome6 name="chart-bar" size={10} color="#a78bfa" /> Consolidation{item.consolidation_low ? ` Low $${item.consolidation_low.toFixed(2)}` : ''}</Text>
           </View>
         )}
         {item.trigger_type === 'stability' && (

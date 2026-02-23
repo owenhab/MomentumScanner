@@ -861,6 +861,9 @@ export const runRapidScan = internalAction({
           meetsHighlightCriteria: meetsHighlight,
           hasFreshNews,
           triggerType,
+          consolidationLow: triggerType === "consolidation" && tracking
+            ? tracking.consolidationLow ?? undefined
+            : undefined,
         });
 
         trackingUpdates.push({

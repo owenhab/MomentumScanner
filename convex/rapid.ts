@@ -67,6 +67,7 @@ export const getResults = query({
           meets_highlight_criteria: r.meetsHighlightCriteria,
           has_fresh_news: r.hasFreshNews,
           trigger_type: r.triggerType ?? "rapid",
+          consolidation_low: r.consolidationLow ?? null,
         };
       });
 

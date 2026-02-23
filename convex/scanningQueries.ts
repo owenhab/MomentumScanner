@@ -483,6 +483,7 @@ export const writeRapidHits = internalMutation({
         meetsHighlightCriteria: v.boolean(),
         hasFreshNews: v.boolean(),
         triggerType: v.optional(v.union(v.literal("rapid"), v.literal("stability"), v.literal("continuation"), v.literal("consolidation"))),
+        consolidationLow: v.optional(v.number()),
       })
     ),
   },
