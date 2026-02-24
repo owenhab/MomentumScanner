@@ -73,7 +73,7 @@ export const RETRIGGER_MOVE_PCT = 7.0;        // Move % from consolidation low t
 // RAPID MOVER QUALITY FILTERS
 // ============================================
 export const MIN_VOLUME_DELTA = 5000;
-export const STABILITY_WINDOW_SECONDS = 30;
+export const STABILITY_WINDOW_SECONDS = 60;
 export const STABILITY_SPIKE_BUFFER_SECONDS = 15; // Exclude last 15s from stability check (spike zone)
 export const MAX_PRE_SPIKE_RANGE_PCT = 3.0;
 export const MAX_CANDLE_CHANGE_PCT = 3.0; // Max allowed % change between consecutive snapshots in stability window
@@ -90,7 +90,7 @@ export const MIN_PRICE_RANGE_PCT = 2.0;
 // PROVEN MOVERS
 // ============================================
 export const PROVEN_MOVER_RVOL_THRESHOLD = 3.0;
-export const PROVEN_MOVER_CLEANUP_DAYS = 30;
+export const PROVEN_MOVER_CLEANUP_DAYS = 15;
 
 // ============================================
 // CONCURRENT API FETCHING
