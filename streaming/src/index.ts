@@ -160,7 +160,6 @@ function handleTimesale(
   // Run 4-layer stale filter
   const result = filterTimesale(event, state, marketMode);
   if (!result.accepted) {
-    // Uncomment for debug: console.log(`[Filter] ${event.symbol}: ${result.reason}`);
     return;
   }
 

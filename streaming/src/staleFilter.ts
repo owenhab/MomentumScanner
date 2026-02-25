@@ -46,9 +46,17 @@ export function filterTimesale(
     return { accepted: false, reason: `previous day trade (${tradeDateET} < ${todayET})` };
   }
 
-  // Layer 2: Session filter — during regular market hours, only accept normal session
+  // Layer 2: Session filter — validate trade session matches market mode
+  // During market hours: only accept normal session trades
+  // During after-hours/premarket: reject normal session trades (delayed regular-hours reports)
   if (marketMode === "market" && event.session !== "normal") {
     return { accepted: false, reason: `non-normal session (${event.session}) during market hours` };
+  }
+  if (marketMode === "afterhours" && event.session === "normal") {
+    return { accepted: false, reason: `delayed normal-session trade during after-hours` };
+  }
+  if (marketMode === "premarket" && event.session === "normal") {
+    return { accepted: false, reason: `delayed normal-session trade during premarket` };
   }
 
   // Layer 3: Global warmup — reject all data until global warmup completes
@@ -64,11 +72,14 @@ export function filterTimesale(
   }
 
   // Check bid-ask spread — reject trades far outside the quoted spread
+  // Use wider tolerance during extended hours (spreads are naturally much wider)
+  const isExtendedHours = marketMode === "afterhours" || marketMode === "premarket";
+  const bidAskTolerancePct = isExtendedHours ? 50 : BID_ASK_TOLERANCE_PCT;
   const bid = event.bid;
   const ask = event.ask;
   if (bid > 0 && ask > 0 && ask >= bid) {
     const spread = ask - bid;
-    const tolerance = Math.max(spread * (BID_ASK_TOLERANCE_PCT / 100), 0.01);
+    const tolerance = Math.max(spread * (bidAskTolerancePct / 100), 0.01);
     if (price < bid - tolerance || price > ask + tolerance) {
       return {
         accepted: false,
