@@ -30,32 +30,36 @@ export const writeHaltData = internalMutation({
       })
     ),
     fetchedAt: v.number(),
+    additiveOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db.query("tradeHalts").collect();
     const existingBySymbol = new Map(existing.map((h) => [h.symbol, h]));
     const freshSymbols = new Set(args.halts.map((h) => h.symbol));
 
-    // 1. Mark active halts that disappeared from the feed as resumed
-    for (const record of existing) {
-      const isActive = (record.status ?? "active") === "active";
-      if (isActive && !freshSymbols.has(record.symbol)) {
-        // Format current ET time for the resumption time display
-        const etFormatter = new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          hour12: false,
-        });
-        const resumeTimeStr = etFormatter.format(new Date(args.fetchedAt));
+    // 1. Mark active halts that disappeared from the feed as resumed.
+    //    Skip this step for additive-only calls (e.g. stagnation-triggered)
+    //    to avoid flicker from feed inconsistencies between cron cycles.
+    if (!args.additiveOnly) {
+      for (const record of existing) {
+        const isActive = (record.status ?? "active") === "active";
+        if (isActive && !freshSymbols.has(record.symbol)) {
+          const etFormatter = new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/New_York",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          });
+          const resumeTimeStr = etFormatter.format(new Date(args.fetchedAt));
 
-        await ctx.db.patch(record._id, {
-          status: "resumed",
-          resumedAt: args.fetchedAt,
-          resumptionTime: record.resumptionTime || resumeTimeStr,
-          fetchedAt: args.fetchedAt,
-        });
+          await ctx.db.patch(record._id, {
+            status: "resumed",
+            resumedAt: args.fetchedAt,
+            resumptionTime: record.resumptionTime || resumeTimeStr,
+            fetchedAt: args.fetchedAt,
+          });
+        }
       }
     }
 

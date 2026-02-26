@@ -105,6 +105,14 @@ export const RAPID_HOT_FADE_SECONDS = 10;
 export const MAX_RAPID_RESULTS = 50;
 
 // ============================================
+// STAGNATION-BASED HALT DETECTION
+// ============================================
+export const STAGNATION_THRESHOLD_MS = 15_000;       // 15s of unchanged price = stagnant
+export const STAGNATION_COOLDOWN_MS = 60_000;        // Don't re-trigger halt check for 60s per symbol
+export const STAGNATION_VOLATILITY_WINDOW_MS = 60_000; // Look back 60s for prior price movement
+export const STAGNATION_MIN_VOLUME = 10_000;         // Min cumulative daily volume to consider stagnation
+
+// ============================================
 // DASHBOARD
 // ============================================
 export const MOMENTUM_SCAN_INTERVAL_SECONDS = 15;

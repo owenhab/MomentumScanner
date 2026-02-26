@@ -135,10 +135,20 @@ export async function fetchQuotesBatch(
             bid > 0 ? (Math.abs(ask - bid) / bid) * 100 : 100;
           if (spreadPct < 20) {
             price = bid;
+          } else {
+            // Spread too wide — bid is unreliable, but still better than
+            // the stale last price which is from the previous session.
+            // Zero out so the stock is skipped rather than triggering
+            // on a phantom price.
+            price = 0;
           }
         } else {
           price = bid;
         }
+      } else {
+        // No trade happened AND no valid bid — price is stale from
+        // the previous session. Zero out to prevent false triggers.
+        price = 0;
       }
     } else if (lastPrice === prevclose) {
       // Market hours but last equals prevclose - edge case, use bid

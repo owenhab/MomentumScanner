@@ -142,23 +142,6 @@ export default function HaltScreen() {
       });
     }
 
-    // Stale section
-    items.push({
-      type: 'sectionHeader',
-      title: 'Stale Halts',
-      count: haltScreenData.stale.length,
-      key: 'header-stale',
-    });
-    for (const halt of haltScreenData.stale) {
-      items.push({
-        type: 'halt',
-        data: halt,
-        isResumed: false,
-        isStale: true,
-        key: `stale-${halt.symbol}`,
-      });
-    }
-
     // Resumed section
     items.push({
       type: 'sectionHeader',
@@ -173,6 +156,23 @@ export default function HaltScreen() {
         isResumed: true,
         isStale: false,
         key: `resumed-${halt.symbol}-${halt.resumedAt}`,
+      });
+    }
+
+    // Stale section
+    items.push({
+      type: 'sectionHeader',
+      title: 'Stale Halts',
+      count: haltScreenData.stale.length,
+      key: 'header-stale',
+    });
+    for (const halt of haltScreenData.stale) {
+      items.push({
+        type: 'halt',
+        data: halt,
+        isResumed: false,
+        isStale: true,
+        key: `stale-${halt.symbol}`,
       });
     }
 

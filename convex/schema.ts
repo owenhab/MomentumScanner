@@ -135,6 +135,10 @@ export default defineSchema({
     consolidationLow: v.optional(v.number()),    // Lowest price since last trigger
     peakSinceTrigger: v.optional(v.number()),     // Highest price since last trigger
     consolidationLockedAt: v.optional(v.number()), // Timestamp when consolidationLow was last lowered
+    // Stagnation-based halt detection
+    lastSeenPrice: v.optional(v.number()),          // Price on previous scan cycle
+    stagnantSince: v.optional(v.number()),           // Timestamp when price first stopped changing
+    haltCheckTriggeredAt: v.optional(v.number()),    // When we last triggered an early halt check
   }).index("by_symbol", ["symbol"]),
 
   // ============================================

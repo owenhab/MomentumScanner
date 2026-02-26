@@ -366,9 +366,14 @@ export const fetchHaltData = internalAction({
 
     const merged = mergeHaltData(nyse, nasdaq);
 
+    // Stagnation-triggered fetches are additive-only: they can detect new halts
+    // but won't mark existing halts as resumed (avoids flicker from feed gaps)
+    const isStagnationTriggered = source.startsWith("stagnation:");
+
     await ctx.runMutation(internal.haltQueries.writeHaltData, {
       halts: merged,
       fetchedAt: Date.now(),
+      additiveOnly: isStagnationTriggered,
     });
 
     if (merged.length > 0) {

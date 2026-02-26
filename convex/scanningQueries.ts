@@ -92,6 +92,9 @@ export const getRapidTracking = internalQuery({
       consolidationLow: t.consolidationLow,
       peakSinceTrigger: t.peakSinceTrigger,
       consolidationLockedAt: t.consolidationLockedAt,
+      lastSeenPrice: t.lastSeenPrice,
+      stagnantSince: t.stagnantSince,
+      haltCheckTriggeredAt: t.haltCheckTriggeredAt,
     }));
   },
 });
@@ -178,6 +181,10 @@ export const updateRapidTrackingBatch = internalMutation({
           consolidationLow: update.consolidationLow,
           peakSinceTrigger: update.peakSinceTrigger,
           consolidationLockedAt: update.consolidationLockedAt,
+          // Reset stagnation state on re-trigger (fresh trigger = no longer stagnant)
+          lastSeenPrice: update.lastHotPrice,
+          stagnantSince: undefined,
+          haltCheckTriggeredAt: undefined,
         });
       } else {
         await ctx.db.insert("rapidTracking", update);
@@ -194,6 +201,9 @@ export const updateRapidConsolidationBatch = internalMutation({
         consolidationLow: v.number(),
         peakSinceTrigger: v.number(),
         consolidationLockedAt: v.number(),
+        lastSeenPrice: v.optional(v.number()),
+        stagnantSince: v.optional(v.number()),
+        haltCheckTriggeredAt: v.optional(v.number()),
       })
     ),
   },
@@ -209,6 +219,9 @@ export const updateRapidConsolidationBatch = internalMutation({
           consolidationLow: update.consolidationLow,
           peakSinceTrigger: update.peakSinceTrigger,
           consolidationLockedAt: update.consolidationLockedAt,
+          lastSeenPrice: update.lastSeenPrice,
+          stagnantSince: update.stagnantSince,
+          haltCheckTriggeredAt: update.haltCheckTriggeredAt,
         });
       }
     }

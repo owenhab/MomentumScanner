@@ -42,6 +42,10 @@ import {
   MIN_PULLBACK_PCT,
   RETRIGGER_MOVE_PCT,
   MOMENTUM_RENOTIFY_GAP_PERCENT,
+  STAGNATION_THRESHOLD_MS,
+  STAGNATION_COOLDOWN_MS,
+  STAGNATION_VOLATILITY_WINDOW_MS,
+  STAGNATION_MIN_VOLUME,
 } from "./lib/config";
 
 // ============================================
@@ -555,9 +559,9 @@ export const runRapidScan = internalAction({
       const rapidTrackingArr = await ctx.runQuery(
         internal.scanningQueries.getRapidTracking
       );
-      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number; consolidationLow?: number; peakSinceTrigger?: number; consolidationLockedAt?: number }> = {};
+      const rapidTracking: Record<string, { lastHotPrice: number; lastTriggerTime: number; hitCounter: number; consolidationLow?: number; peakSinceTrigger?: number; consolidationLockedAt?: number; lastSeenPrice?: number; stagnantSince?: number; haltCheckTriggeredAt?: number }> = {};
       for (const t of rapidTrackingArr) {
-        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter, consolidationLow: t.consolidationLow ?? undefined, peakSinceTrigger: t.peakSinceTrigger ?? undefined, consolidationLockedAt: t.consolidationLockedAt ?? undefined };
+        rapidTracking[t.symbol] = { lastHotPrice: t.lastHotPrice, lastTriggerTime: t.lastTriggerTime, hitCounter: t.hitCounter, consolidationLow: t.consolidationLow ?? undefined, peakSinceTrigger: t.peakSinceTrigger ?? undefined, consolidationLockedAt: t.consolidationLockedAt ?? undefined, lastSeenPrice: t.lastSeenPrice ?? undefined, stagnantSince: t.stagnantSince ?? undefined, haltCheckTriggeredAt: t.haltCheckTriggeredAt ?? undefined };
       }
 
       // Get price history for 2-min via compact snapshots
@@ -905,15 +909,19 @@ export const runRapidScan = internalAction({
         });
       }
 
-      // Passive consolidation updates — track consolidationLow and peakSinceTrigger
-      // for all previously-triggered symbols that did NOT re-trigger this cycle.
+      // Passive consolidation updates — track consolidationLow, peakSinceTrigger,
+      // and stagnation detection for all previously-triggered symbols that did NOT re-trigger.
       const triggeredThisCycle = new Set(trackingUpdates.map((u) => u.symbol));
       const passiveUpdates: Array<{
         symbol: string;
         consolidationLow: number;
         peakSinceTrigger: number;
         consolidationLockedAt: number;
+        lastSeenPrice?: number;
+        stagnantSince?: number;
+        haltCheckTriggeredAt?: number;
       }> = [];
+      const stagnationHaltSymbols: string[] = [];
 
       for (const symbol of Object.keys(rapidTracking)) {
         if (triggeredThisCycle.has(symbol)) continue;
@@ -930,13 +938,67 @@ export const runRapidScan = internalAction({
         const newLow = Math.min(prevLow, currentPrice);
         const newPeak = Math.max(prevPeak, currentPrice);
 
-        // Only write if something changed (avoid unnecessary DB writes)
-        if (newLow !== prevLow || newPeak !== prevPeak) {
+        // --- Stagnation detection ---
+        const priceUnchanged = track.lastSeenPrice !== undefined && currentPrice === track.lastSeenPrice;
+        let stagnantSince = priceUnchanged ? (track.stagnantSince ?? now) : undefined;
+        let haltCheckTriggeredAt = track.haltCheckTriggeredAt;
+
+        // Reset halt check flag when price starts moving again
+        if (!priceUnchanged) {
+          haltCheckTriggeredAt = undefined;
+        }
+
+        // Check if stagnation threshold met and we should trigger a halt check
+        const dailyVolume = quote.volume ?? 0;
+        if (
+          stagnantSince !== undefined &&
+          now - stagnantSince >= STAGNATION_THRESHOLD_MS &&
+          dailyVolume >= STAGNATION_MIN_VOLUME &&
+          (haltCheckTriggeredAt === undefined || now - haltCheckTriggeredAt >= STAGNATION_COOLDOWN_MS)
+        ) {
+          // Verify the symbol was actually volatile before going stagnant
+          // by checking for price variation in the prior snapshot window
+          const history = priceHistoryMap[symbol];
+          if (history && history.length >= 2) {
+            const volatilityWindowStart = now - STAGNATION_VOLATILITY_WINDOW_MS;
+            const recentPrices = history
+              .filter((h) => h.recordedAt >= volatilityWindowStart && h.recordedAt < (stagnantSince! - 1000))
+              .map((h) => h.price);
+
+            if (recentPrices.length >= 2) {
+              const priceMin = Math.min(...recentPrices);
+              const priceMax = Math.max(...recentPrices);
+              const priceRange = priceMin > 0 ? ((priceMax - priceMin) / priceMin) * 100 : 0;
+
+              // If there was at least 1% price variation before stagnation, this is suspicious
+              if (priceRange >= 1.0) {
+                const staleDuration = Math.round((now - stagnantSince) / 1000);
+                console.log(
+                  `[STAGNATION] ${symbol} frozen at $${currentPrice} for ${staleDuration}s ` +
+                  `(prior range: ${priceRange.toFixed(1)}%) — triggering early halt check`
+                );
+                stagnationHaltSymbols.push(symbol);
+                haltCheckTriggeredAt = now;
+              }
+            }
+          }
+        }
+
+        // Always write if stagnation state changed or consolidation changed
+        const stagnationChanged =
+          currentPrice !== track.lastSeenPrice ||
+          stagnantSince !== track.stagnantSince ||
+          haltCheckTriggeredAt !== track.haltCheckTriggeredAt;
+
+        if (newLow !== prevLow || newPeak !== prevPeak || stagnationChanged) {
           passiveUpdates.push({
             symbol,
             consolidationLow: newLow,
             peakSinceTrigger: newPeak,
             consolidationLockedAt: newLow < prevLow ? now : prevLockedAt,
+            lastSeenPrice: currentPrice,
+            stagnantSince,
+            haltCheckTriggeredAt,
           });
         }
       }
@@ -944,6 +1006,13 @@ export const runRapidScan = internalAction({
       if (passiveUpdates.length > 0) {
         await ctx.runMutation(internal.scanningQueries.updateRapidConsolidationBatch, {
           updates: passiveUpdates,
+        });
+      }
+
+      // Trigger early halt check if any symbols detected as stagnant
+      if (stagnationHaltSymbols.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.halts.fetchHaltData, {
+          triggeredBy: `stagnation:${stagnationHaltSymbols.join(",")}`,
         });
       }
 
