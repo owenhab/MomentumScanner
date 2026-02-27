@@ -22,6 +22,7 @@ import {
 import { useAction, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { ActiveHalt } from '../context/ScannerContext';
+import RiskRewardCalculator from './RiskRewardCalculator';
 
 type StockDetail = {
   symbol: string;
@@ -325,6 +326,9 @@ export default function StockDetailModal({
                   {isPositive ? '+' : ''}{formatNumber(change)} ({isPositive ? '+' : ''}{formatNumber(changePct)}%)
                 </Text>
               </View>
+
+              {/* R:R Calculator */}
+              {price !== null && <RiskRewardCalculator currentPrice={price} />}
 
               {/* News Section */}
               {newsLoading ? (
