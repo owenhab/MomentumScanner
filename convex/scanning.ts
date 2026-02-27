@@ -949,8 +949,10 @@ export const runRapidScan = internalAction({
         }
 
         // Check if stagnation threshold met and we should trigger a halt check
+        // Only during market hours — premarket/afterhours use the normal 60s halt cron
         const dailyVolume = quote.volume ?? 0;
         if (
+          marketMode === "market" &&
           stagnantSince !== undefined &&
           now - stagnantSince >= STAGNATION_THRESHOLD_MS &&
           dailyVolume >= STAGNATION_MIN_VOLUME &&
