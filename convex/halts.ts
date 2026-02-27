@@ -40,6 +40,8 @@ interface NASDAQHaltRow {
   resumptionTradeTime: string;
 }
 
+type HaltSource = "NYSE" | "NASDAQ" | "NYSE+NASDAQ";
+
 interface MergedHalt {
   symbol: string;
   name: string;
@@ -50,6 +52,7 @@ interface MergedHalt {
   reasonText: string;
   resumptionTime: string | undefined;
   estimatedResumption: string;
+  source: HaltSource;
 }
 
 // ============================================
@@ -230,11 +233,12 @@ function mergeHaltData(
   const merged: MergedHalt[] = [];
   const processedSymbols = new Set<string>();
 
-  // Process all NYSE halts (primary source)
+  // Process all NYSE halts
   for (const [symbol, nyseRow] of nyse) {
     processedSymbols.add(symbol);
 
     const nasdaqRow = nasdaq.get(symbol);
+    const source: HaltSource = nasdaqRow ? "NYSE+NASDAQ" : "NYSE";
     const reasonCode = nasdaqRow?.reasonCode || undefined;
     const resumptionQuoteTime = nasdaqRow?.resumptionQuoteTime || undefined;
 
@@ -253,10 +257,11 @@ function mergeHaltData(
       reasonText,
       resumptionTime: resumptionQuoteTime || undefined,
       estimatedResumption: getEstimatedResumption(reasonCode, resumptionQuoteTime),
+      source,
     });
   }
 
-  // Add NASDAQ-only halts (not in NYSE feed but still active)
+  // Add NASDAQ-only halts (not in NYSE feed)
   for (const [symbol, nasdaqRow] of nasdaq) {
     if (processedSymbols.has(symbol)) continue;
 
@@ -273,6 +278,7 @@ function mergeHaltData(
       reasonText: reasonCode ? getReasonText(reasonCode) : "Trading Halt",
       resumptionTime: resumptionQuoteTime || undefined,
       estimatedResumption: getEstimatedResumption(reasonCode, resumptionQuoteTime),
+      source: "NASDAQ",
     });
   }
 
@@ -370,15 +376,21 @@ export const fetchHaltData = internalAction({
     // but won't mark existing halts as resumed (avoids flicker from feed gaps)
     const isStagnationTriggered = source.startsWith("stagnation:");
 
+    // Strip `source` before writing — it's only used for logging
+    const haltsForDb = merged.map(({ source: _source, ...rest }) => rest);
+
     await ctx.runMutation(internal.haltQueries.writeHaltData, {
-      halts: merged,
+      halts: haltsForDb,
       fetchedAt: Date.now(),
       additiveOnly: isStagnationTriggered,
     });
 
     if (merged.length > 0) {
+      const haltDetails = merged
+        .map((h) => `${h.symbol}(${h.source})`)
+        .join(", ");
       console.log(
-        `Halt fetch: ${merged.length} active halts (NYSE: ${nyse.size}, NASDAQ: ${nasdaq.size})`
+        `[HALT FETCH] ${merged.length} active halts: ${haltDetails}`
       );
     }
 
@@ -430,8 +442,6 @@ export const fetchHaltData = internalAction({
       await ctx.scheduler.runAfter(delayMs, internal.halts.fetchHaltData, {
         triggeredBy: `volatility-recheck:${halt.symbol}`,
       });
-      // Only schedule one follow-up per cycle (they all re-fetch all halts anyway)
-      break;
     }
   },
 });
