@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,7 @@ export default function RiskRewardCalculator({ currentPrice }: RiskRewardCalcula
   const [userEditedSL, setUserEditedSL] = useState(false);
   const [userEditedTP, setUserEditedTP] = useState(false);
   const hasInitialized = useRef(false);
+  const isSlidingRef = useRef(false);
 
   useEffect(() => {
     if (!hasInitialized.current && currentPrice > 0) {
@@ -102,20 +103,36 @@ export default function RiskRewardCalculator({ currentPrice }: RiskRewardCalcula
   const sliderToRatio = (value: number) => 6 - value;
   const ratioToSlider = (r: number) => 6 - r;
 
-  const handleRatioSlide = (value: number) => {
-    setRatio(sliderToRatio(value));
-  };
+  const handleRatioSlideStart = useCallback(() => {
+    isSlidingRef.current = true;
+  }, []);
 
-  const handleRatioSlideComplete = (value: number) => {
-    // Sync TP text field when user releases slider
+  const handleRatioSlide = useCallback((value: number) => {
     const mapped = sliderToRatio(value);
+    setRatio(mapped);
+
+    // Live-update the Take Profit text field during sliding
     const entry = parseFloat(entryPrice);
     const sl = parseFloat(stopLoss);
     if (!isNaN(entry) && !isNaN(sl) && entry > 0 && sl > 0) {
       const risk = entry - sl;
       setTakeProfit((entry + risk * mapped).toFixed(2));
     }
-  };
+  }, [entryPrice, stopLoss]);
+
+  const handleRatioSlideComplete = useCallback((value: number) => {
+    isSlidingRef.current = false;
+
+    const mapped = sliderToRatio(value);
+    setRatio(mapped);
+
+    const entry = parseFloat(entryPrice);
+    const sl = parseFloat(stopLoss);
+    if (!isNaN(entry) && !isNaN(sl) && entry > 0 && sl > 0) {
+      const risk = entry - sl;
+      setTakeProfit((entry + risk * mapped).toFixed(2));
+    }
+  }, [entryPrice, stopLoss]);
 
   const calculations = useMemo(() => {
     const entry = parseFloat(entryPrice);
@@ -234,7 +251,9 @@ export default function RiskRewardCalculator({ currentPrice }: RiskRewardCalcula
                 style={styles.slider}
                 minimumValue={1}
                 maximumValue={5}
-                value={ratioToSlider(ratio)}
+                step={0.1}
+                value={isSlidingRef.current ? undefined : ratioToSlider(ratio)}
+                onSlidingStart={handleRatioSlideStart}
                 onValueChange={handleRatioSlide}
                 onSlidingComplete={handleRatioSlideComplete}
                 minimumTrackTintColor="#4ade80"
