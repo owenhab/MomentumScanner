@@ -28,3 +28,4 @@ frontend/screens/SetupScreen.tsx
 # OS
 .DS_Store
 Thumbs.db
+.env.local

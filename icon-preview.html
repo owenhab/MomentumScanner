@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Scanner Icon Pairs</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0f0f0f; color: #e0e0e0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 24px; max-width: 900px; margin: 0 auto; }
+  h1 { text-align: center; margin-bottom: 6px; font-size: 22px; }
+  .subtitle { text-align: center; color: #888; margin-bottom: 32px; font-size: 13px; }
+  h2 { margin: 28px 0 16px; font-size: 17px; color: #aaa; border-bottom: 1px solid #333; padding-bottom: 8px; }
+
+  .pair-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 700px) { .pair-grid { grid-template-columns: 1fr; } }
+
+  .pair-card { background: #1a1a1a; border-radius: 12px; padding: 20px; border: 2px solid transparent; transition: border-color 0.2s; }
+  .pair-card:hover { border-color: #333; }
+  .pair-card h3 { font-size: 15px; margin-bottom: 4px; color: #fff; }
+  .pair-card .pair-desc { font-size: 11px; color: #666; margin-bottom: 16px; }
+  .pair-badge { background: #4ade80; color: #000; font-size: 10px; padding: 2px 8px; border-radius: 4px; font-weight: 700; margin-left: 8px; vertical-align: middle; }
+
+  .scanner-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; margin-bottom: 6px; background: #111; }
+  .scanner-label { font-size: 11px; color: #888; width: 50px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.5px; }
+  .scanner-icon { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; flex-shrink: 0; }
+  .scanner-icon.momentum { background: rgba(99, 102, 241, 0.15); }
+  .scanner-icon.rapid { background: rgba(251, 191, 36, 0.15); }
+  .scanner-name { font-size: 13px; color: #ccc; }
+  .scanner-fa-name { font-size: 10px; color: #555; font-family: monospace; }
+
+  /* Mock scanner preview */
+  .mock-section { background: #1a1a1a; border-radius: 12px; padding: 20px; margin-top: 16px; }
+  .mock-title { font-size: 13px; color: #888; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .mock-row { display: flex; align-items: center; background: #111; border-radius: 8px; padding: 10px 14px; margin-bottom: 5px; gap: 10px; }
+  .mock-heat { width: 28px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .mock-symbol { font-weight: 700; font-size: 15px; color: #fff; width: 55px; }
+  .mock-price { font-size: 14px; color: #4ade80; width: 70px; }
+  .mock-change { font-size: 13px; color: #4ade80; width: 65px; }
+  .mock-time { font-size: 11px; color: #555; }
+  .mock-divider { height: 1px; background: #222; margin: 12px 0; }
+
+  /* Notification preview */
+  .notif-preview { background: #1e1e1e; border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; display: flex; align-items: flex-start; gap: 12px; border: 1px solid #2a2a2a; }
+  .notif-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .notif-icon.momentum { background: rgba(99, 102, 241, 0.2); }
+  .notif-icon.rapid { background: rgba(251, 191, 36, 0.2); }
+  .notif-content { flex: 1; }
+  .notif-title { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 2px; }
+  .notif-body { font-size: 12px; color: #999; }
+  .notif-time { font-size: 10px; color: #555; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<h1>Scanner Icon Pairs</h1>
+<p class="subtitle">Pick a cohesive pair for Momentum + Rapid scanners (all FontAwesome 6, same style)</p>
+
+<!-- ============ CURRENT ============ -->
+<h2>Current (Mismatched Emoji)</h2>
+<div class="pair-card" style="max-width:420px;">
+  <h3>What you have now</h3>
+  <p class="pair-desc">Emoji icons — don't match the new FA6 heat icons</p>
+  <div class="scanner-row">
+    <div class="scanner-label">Mom.</div>
+    <div class="scanner-icon momentum" style="font-size:24px;">🚀</div>
+    <div><div class="scanner-name">Momentum Scanner</div><div class="scanner-fa-name">emoji: 🚀</div></div>
+  </div>
+  <div class="scanner-row">
+    <div class="scanner-label">Rapid</div>
+    <div class="scanner-icon rapid" style="font-size:24px;">⚡</div>
+    <div><div class="scanner-name">Rapid Mover Scanner</div><div class="scanner-fa-name">emoji: ⚡</div></div>
+  </div>
+</div>
+
+<!-- ============ PAIR OPTIONS ============ -->
+<h2>Option Pairs</h2>
+<div class="pair-grid">
+
+  <!-- Pair 1: Rocket + Bolt -->
+  <div class="pair-card">
+    <h3>1. Rocket + Lightning <span class="pair-badge">CLASSIC</span></h3>
+    <p class="pair-desc">Same concepts, now in matching FA6 style</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-rocket" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">rocket</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">bolt-lightning</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 2: Arrow Trend + Gauge -->
+  <div class="pair-card">
+    <h3>2. Trend Arrow + Gauge <span class="pair-badge">CLEAN</span></h3>
+    <p class="pair-desc">Chart-like feel — momentum = trending, rapid = speed</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-arrow-trend-up" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">arrow-trend-up</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-gauge-high" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">gauge-high</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 3: Arrow Trend + Bolt -->
+  <div class="pair-card">
+    <h3>3. Trend Arrow + Lightning</h3>
+    <p class="pair-desc">Momentum = steady climb, Rapid = sudden strike</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-arrow-trend-up" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">arrow-trend-up</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">bolt-lightning</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 4: Rocket + Explosion -->
+  <div class="pair-card">
+    <h3>4. Rocket + Explosion</h3>
+    <p class="pair-desc">Launch → blast off — aggressive energy</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-rocket" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">rocket</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-explosion" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">explosion</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 5: Bullseye + Crosshairs -->
+  <div class="pair-card">
+    <h3>5. Bullseye + Crosshairs</h3>
+    <p class="pair-desc">Targeting / precision scanner feel</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-bullseye" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">bullseye</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-crosshairs" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">crosshairs</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 6: Tower Broadcast + Bolt -->
+  <div class="pair-card">
+    <h3>6. Broadcast + Lightning</h3>
+    <p class="pair-desc">Radar/signal detection feel</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-tower-broadcast" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">tower-broadcast</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">bolt-lightning</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 7: Jet + Bolt -->
+  <div class="pair-card">
+    <h3>7. Jet Fighter + Lightning</h3>
+    <p class="pair-desc">Speed + power — aggressive trader vibe</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-jet-fighter" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">jet-fighter</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">bolt-lightning</div></div>
+    </div>
+  </div>
+
+  <!-- Pair 8: Gauge + Bolt -->
+  <div class="pair-card">
+    <h3>8. Gauge + Lightning</h3>
+    <p class="pair-desc">Dashboard instruments — speed + power</p>
+    <div class="scanner-row">
+      <div class="scanner-label">Mom.</div>
+      <div class="scanner-icon momentum"><i class="fa-solid fa-gauge-high" style="font-size:20px; color:#818CF8;"></i></div>
+      <div><div class="scanner-name">Momentum Alert</div><div class="scanner-fa-name">gauge-high</div></div>
+    </div>
+    <div class="scanner-row">
+      <div class="scanner-label">Rapid</div>
+      <div class="scanner-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:20px; color:#FBBF24;"></i></div>
+      <div><div class="scanner-name">Spiking</div><div class="scanner-fa-name">bolt-lightning</div></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ============ IN-CONTEXT MOCK ============ -->
+<h2>In Context — Mock Notification Preview (Pair 1: Rocket + Lightning)</h2>
+
+<div class="mock-section">
+  <div class="notif-preview">
+    <div class="notif-icon momentum"><i class="fa-solid fa-rocket" style="font-size:18px; color:#818CF8;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-rocket" style="font-size:12px; color:#818CF8;"></i> NVDA Momentum Alert</div>
+      <div class="notif-body">$142.50 | Gap: +32.4%</div>
+      <div class="notif-time">just now</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon momentum"><i class="fa-solid fa-rocket" style="font-size:18px; color:#818CF8;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-rocket" style="font-size:12px; color:#818CF8;"></i> AAPL Gapping Up!</div>
+      <div class="notif-body">$198.30 | +12.1% surge</div>
+      <div class="notif-time">2m ago</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:18px; color:#FBBF24;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-bolt-lightning" style="font-size:12px; color:#FBBF24;"></i> TSLA Spiking</div>
+      <div class="notif-body">$267.80 | Move: +10.5% in 2min</div>
+      <div class="notif-time">5m ago</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon rapid"><i class="fa-solid fa-bolt-lightning" style="font-size:18px; color:#FBBF24;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-bolt-lightning" style="font-size:12px; color:#FBBF24;"></i> AMD Spiking Again!</div>
+      <div class="notif-body">$178.45 | +11.3% surge</div>
+      <div class="notif-time">8m ago</div>
+    </div>
+  </div>
+</div>
+
+<h2>In Context — Mock Notification Preview (Pair 2: Trend + Gauge)</h2>
+
+<div class="mock-section">
+  <div class="notif-preview">
+    <div class="notif-icon momentum"><i class="fa-solid fa-arrow-trend-up" style="font-size:18px; color:#818CF8;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-arrow-trend-up" style="font-size:12px; color:#818CF8;"></i> NVDA Momentum Alert</div>
+      <div class="notif-body">$142.50 | Gap: +32.4%</div>
+      <div class="notif-time">just now</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon momentum"><i class="fa-solid fa-arrow-trend-up" style="font-size:18px; color:#818CF8;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-arrow-trend-up" style="font-size:12px; color:#818CF8;"></i> AAPL Gapping Up!</div>
+      <div class="notif-body">$198.30 | +12.1% surge</div>
+      <div class="notif-time">2m ago</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon rapid"><i class="fa-solid fa-gauge-high" style="font-size:18px; color:#FBBF24;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-gauge-high" style="font-size:12px; color:#FBBF24;"></i> TSLA Spiking</div>
+      <div class="notif-body">$267.80 | Move: +10.5% in 2min</div>
+      <div class="notif-time">5m ago</div>
+    </div>
+  </div>
+  <div class="notif-preview">
+    <div class="notif-icon rapid"><i class="fa-solid fa-gauge-high" style="font-size:18px; color:#FBBF24;"></i></div>
+    <div class="notif-content">
+      <div class="notif-title"><i class="fa-solid fa-gauge-high" style="font-size:12px; color:#FBBF24;"></i> AMD Spiking Again!</div>
+      <div class="notif-body">$178.45 | +11.3% surge</div>
+      <div class="notif-time">8m ago</div>
+    </div>
+  </div>
+</div>
+
+<h2>In Context — Mock Scanner List (Pair 3: Trend + Lightning)</h2>
+
+<div class="mock-section">
+  <div class="mock-title"><i class="fa-solid fa-arrow-trend-up" style="color:#818CF8;"></i> Momentum Scanner</div>
+  <div class="mock-row">
+    <div class="mock-heat"><i class="fa-solid fa-fire" style="font-size:20px; color:#FF2D00;"></i></div>
+    <div class="mock-symbol">NVDA</div>
+    <div class="mock-price">$142.50</div>
+    <div class="mock-change">+32.4%</div>
+    <div class="mock-time">12s ago</div>
+  </div>
+  <div class="mock-row">
+    <div class="mock-heat"><i class="fa-solid fa-fire-flame-curved" style="font-size:17px; color:#FF6B00;"></i></div>
+    <div class="mock-symbol">AAPL</div>
+    <div class="mock-price">$198.30</div>
+    <div class="mock-change">+24.1%</div>
+    <div class="mock-time">3m ago</div>
+  </div>
+  <div class="mock-row">
+    <div class="mock-heat"><i class="fa-solid fa-snowflake" style="font-size:12px; color:#6B7280;"></i></div>
+    <div class="mock-symbol">META</div>
+    <div class="mock-price">$520.10</div>
+    <div class="mock-change">+22.0%</div>
+    <div class="mock-time">14m ago</div>
+  </div>
+
+  <div class="mock-divider"></div>
+
+  <div class="mock-title"><i class="fa-solid fa-bolt-lightning" style="color:#FBBF24;"></i> Rapid Mover Scanner</div>
+  <div class="mock-row">
+    <div class="mock-heat"><i class="fa-solid fa-fire" style="font-size:20px; color:#FF2D00;"></i></div>
+    <div class="mock-symbol">TSLA</div>
+    <div class="mock-price">$267.80</div>
+    <div class="mock-change">+10.5%</div>
+    <div class="mock-time">30s ago</div>
+  </div>
+  <div class="mock-row">
+    <div class="mock-heat"><i class="fa-solid fa-fire-flame-simple" style="font-size:14px; color:#FF9500;"></i></div>
+    <div class="mock-symbol">AMD</div>
+    <div class="mock-price">$178.45</div>
+    <div class="mock-change">+11.3%</div>
+    <div class="mock-time">7m ago</div>
+  </div>
+</div>
+
+</body>
+</html>

@@ -1,11 +1,11 @@
 /**
  * SettingsScreen
- * 
+ *
  * Settings screen with per-scanner notification toggles,
- * backend connection status, and account management.
+ * Convex connection status, and account management.
  */
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -15,53 +15,45 @@ import {
   ScrollView,
   Switch,
   Linking,
-  TextInput,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useNotifications, NotificationSettings } from '../hooks/useNotifications';
+import { useScannerSettings } from '../hooks/useScannerSettings';
+import { useQuery } from 'convex/react';
+import { api } from '../../convex/_generated/api';
 
 type SettingsScreenProps = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'Settings'>;
 };
 
 export default function SettingsScreen({ navigation }: SettingsScreenProps) {
-  const [hasFinnhubKey, setHasFinnhubKey] = useState(false);
-  const [showBackendInput, setShowBackendInput] = useState(false);
-  const [backendInput, setBackendInput] = useState('');
-  
-  const { 
-    settings, 
-    updateSetting, 
-    permissionGranted, 
+  const {
+    settings,
+    updateSetting,
+    permissionGranted,
     requestPermission,
     isRegisteredWithBackend,
-    backendUrl,
-    setBackendUrl,
     retryBackendRegistration,
     sendTestNotification,
   } = useNotifications();
 
-  useEffect(() => {
-    checkFinnhubKey();
-  }, []);
+  // Get health status from Convex
+  const healthStatus = useQuery(api.health.check);
 
-  useEffect(() => {
-    if (backendUrl) {
-      setBackendInput(backendUrl);
-    }
-  }, [backendUrl]);
-
-  const checkFinnhubKey = async () => {
-    const key = await SecureStore.getItemAsync('finnhub_api_key');
-    setHasFinnhubKey(!!key);
-  };
+  // Scanner settings (price universe toggles)
+  const {
+    settings: scannerSettings,
+    togglePennyStocks,
+    toggleLargeStocks,
+  } = useScannerSettings();
 
   const handleDisconnect = () => {
     Alert.alert(
-      'Disconnect Account',
-      'This will remove your API keys from this device. You can reconnect at any time.',
+      'Disconnect',
+      'This will return you to the welcome screen. You can reconnect at any time.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -69,29 +61,10 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           style: 'destructive',
           onPress: async () => {
             await SecureStore.deleteItemAsync('tradier_api_key');
-            await SecureStore.deleteItemAsync('finnhub_api_key');
             navigation.reset({
               index: 0,
               routes: [{ name: 'Setup' }],
             });
-          },
-        },
-      ]
-    );
-  };
-
-  const handleRemoveFinnhub = () => {
-    Alert.alert(
-      'Remove Finnhub Key',
-      'This will disable news headlines on scanner alerts.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            await SecureStore.deleteItemAsync('finnhub_api_key');
-            setHasFinnhubKey(false);
           },
         },
       ]
@@ -104,38 +77,21 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     }
   };
 
-  const handleSaveBackendUrl = async () => {
-    if (backendInput.trim()) {
-      // Ensure URL has protocol
-      let url = backendInput.trim();
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        url = 'http://' + url;
-      }
-      await setBackendUrl(url);
-      setShowBackendInput(false);
-      
-      // Try to register with the new URL
-      setTimeout(() => {
-        retryBackendRegistration();
-      }, 500);
-    }
-  };
-
   const handleTestNotification = async () => {
     if (!isRegisteredWithBackend) {
       Alert.alert(
-        'Not Connected',
-        'You need to connect to a backend server first to test push notifications.',
+        'Not Registered',
+        'Your device needs to be registered for push notifications first. Make sure you have notification permissions enabled.',
         [{ text: 'OK' }]
       );
       return;
     }
 
-    const success = await sendTestNotification('rapid_new');
+    const success = await sendTestNotification();
     if (success) {
       Alert.alert('Test Sent', 'Check your notifications!');
     } else {
-      Alert.alert('Failed', 'Could not send test notification. Check backend connection.');
+      Alert.alert('Failed', 'Could not send test notification.');
     }
   };
 
@@ -147,8 +103,8 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         'You need to enable push notifications to receive alerts.',
         [
           { text: 'Cancel', style: 'cancel' },
-          { 
-            text: 'Enable', 
+          {
+            text: 'Enable',
             onPress: async () => {
               await requestPermission();
             }
@@ -162,36 +118,39 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Account Section */}
+      {/* Connection Section */}
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account</Text>
-        
+        <Text style={styles.sectionTitle}>Connection</Text>
+
         <View style={styles.card}>
           <View style={styles.row}>
             <View style={styles.rowContent}>
-              <Text style={styles.rowTitle}>Tradier API</Text>
-              <Text style={styles.rowSubtitle}>Connected ✓</Text>
+              <Text style={styles.rowTitle}>Convex Backend</Text>
+              <Text style={[styles.rowSubtitle, { color: healthStatus ? '#4ade80' : '#f87171' }]}>
+                {healthStatus ? 'Connected' : 'Connecting...'}
+              </Text>
             </View>
             <TouchableOpacity onPress={handleDisconnect} style={styles.actionButton}>
               <Text style={styles.disconnectText}>Disconnect</Text>
             </TouchableOpacity>
           </View>
-          
-          <View style={styles.divider} />
-          
-          <View style={styles.row}>
-            <View style={styles.rowContent}>
-              <Text style={styles.rowTitle}>Finnhub API</Text>
-              <Text style={styles.rowSubtitle}>
-                {hasFinnhubKey ? 'Connected ✓ (News enabled)' : 'Not connected (Optional)'}
-              </Text>
+
+          {healthStatus && (
+            <View style={styles.statsRow}>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{healthStatus.database_stocks.toLocaleString()}</Text>
+                <Text style={styles.statLabel}>Stocks</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{healthStatus.market_mode}</Text>
+                <Text style={styles.statLabel}>Market</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{healthStatus.scan_status}</Text>
+                <Text style={styles.statLabel}>Scanner</Text>
+              </View>
             </View>
-            {hasFinnhubKey && (
-              <TouchableOpacity onPress={handleRemoveFinnhub} style={styles.actionButton}>
-                <Text style={styles.removeText}>Remove</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          )}
         </View>
       </View>
 
@@ -205,7 +164,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             </TouchableOpacity>
           )}
         </View>
-        
+
         {!permissionGranted && (
           <View style={styles.permissionBanner}>
             <Text style={styles.permissionIcon}>🔔</Text>
@@ -215,86 +174,54 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           </View>
         )}
 
-        {/* Backend Connection Status */}
+        {/* Push Notification Status */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardIcon}>📡</Text>
             <Text style={styles.cardTitle}>Background Notifications</Text>
           </View>
-          
+
           <View style={styles.statusRow}>
             <View style={[
-              styles.statusDot, 
+              styles.statusDot,
               isRegisteredWithBackend ? styles.statusDotGreen : styles.statusDotRed
             ]} />
             <Text style={styles.statusText}>
-              {isRegisteredWithBackend 
-                ? 'Connected - notifications work when app is closed'
-                : 'Not connected - notifications only work when app is open'
+              {isRegisteredWithBackend
+                ? 'Registered - notifications work when app is closed'
+                : 'Not registered - notifications only work when app is open'
               }
             </Text>
           </View>
 
-          {showBackendInput ? (
-            <View style={styles.inputContainer}>
-              <TextInput
-                style={styles.textInput}
-                value={backendInput}
-                onChangeText={setBackendInput}
-                placeholder="http://192.168.1.100:8000"
-                placeholderTextColor="#666"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <View style={styles.inputButtons}>
-                <TouchableOpacity 
-                  style={styles.cancelButton}
-                  onPress={() => setShowBackendInput(false)}
-                >
-                  <Text style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={styles.saveButton}
-                  onPress={handleSaveBackendUrl}
-                >
-                  <Text style={styles.saveButtonText}>Save</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            <View style={styles.backendActions}>
-              <TouchableOpacity 
+          <View style={styles.backendActions}>
+            {!isRegisteredWithBackend && (
+              <TouchableOpacity
                 style={styles.configureButton}
-                onPress={() => setShowBackendInput(true)}
+                onPress={retryBackendRegistration}
               >
-                <Text style={styles.configureButtonText}>
-                  {backendUrl ? 'Change Server' : 'Configure Server'}
-                </Text>
+                <Text style={styles.configureButtonText}>Retry Registration</Text>
               </TouchableOpacity>
-              
-              {isRegisteredWithBackend && (
-                <TouchableOpacity 
-                  style={styles.testButton}
-                  onPress={handleTestNotification}
-                >
-                  <Text style={styles.testButtonText}>Test</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
+            )}
 
-          {backendUrl && !showBackendInput && (
-            <Text style={styles.serverUrl}>Server: {backendUrl}</Text>
-          )}
+            {isRegisteredWithBackend && (
+              <TouchableOpacity
+                style={styles.testButton}
+                onPress={handleTestNotification}
+              >
+                <Text style={styles.testButtonText}>Send Test</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-        
+
         {/* Momentum Scanner Notifications */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>🚀</Text>
+            <FontAwesome6 name="arrow-trend-up" size={18} color="#818CF8" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>New Stock Alert</Text>
@@ -310,9 +237,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               disabled={!permissionGranted}
             />
           </View>
-          
+
           <View style={styles.innerDivider} />
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>Hot Again Alert</Text>
@@ -333,10 +260,10 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         {/* Rapid Mover Scanner Notifications */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>⚡</Text>
+            <FontAwesome6 name="bolt-lightning" size={18} color="#FBBF24" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>New Stock Alert</Text>
@@ -352,9 +279,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               disabled={!permissionGranted}
             />
           </View>
-          
+
           <View style={styles.innerDivider} />
-          
+
           <View style={styles.toggleRow}>
             <View style={styles.toggleContent}>
               <Text style={styles.toggleTitle}>Hot Again Alert</Text>
@@ -373,17 +300,69 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         </View>
       </View>
 
+      {/* Symbol Universe Section */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Symbol Universe</Text>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardIcon}>{"$"}</Text>
+            <Text style={styles.cardTitle}>Price Range</Text>
+          </View>
+
+          <View style={styles.universeNote}>
+            <Text style={styles.universeNoteText}>
+              Default range: $0.50 - $50. Stocks that cross into the default range
+              during trading (e.g. a $0.40 stock squeezing to $0.60) are automatically
+              included.
+            </Text>
+          </View>
+
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleContent}>
+              <Text style={styles.toggleTitle}>Penny Stocks</Text>
+              <Text style={styles.toggleSubtitle}>
+                Include stocks below $0.50
+              </Text>
+            </View>
+            <Switch
+              value={scannerSettings.includePennyStocks}
+              onValueChange={(value) => togglePennyStocks(value)}
+              trackColor={{ false: '#2a2a4a', true: '#4ade80' }}
+              thumbColor="#fff"
+            />
+          </View>
+
+          <View style={styles.innerDivider} />
+
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleContent}>
+              <Text style={styles.toggleTitle}>Large Cap Stocks</Text>
+              <Text style={styles.toggleSubtitle}>
+                Include stocks above $50
+              </Text>
+            </View>
+            <Switch
+              value={scannerSettings.includeLargeStocks}
+              onValueChange={(value) => toggleLargeStocks(value)}
+              trackColor={{ false: '#2a2a4a', true: '#4ade80' }}
+              thumbColor="#fff"
+            />
+          </View>
+        </View>
+      </View>
+
       {/* Scanner Criteria Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Scanner Criteria</Text>
-        
+
         {/* Momentum Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>🚀</Text>
+            <FontAwesome6 name="arrow-trend-up" size={18} color="#818CF8" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Momentum Scanner</Text>
           </View>
-          
+
           <View style={styles.criteriaGrid}>
             <View style={styles.criteriaItem}>
               <Text style={styles.criteriaValue}>20%+</Text>
@@ -398,19 +377,23 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={styles.criteriaLabel}>Float</Text>
             </View>
             <View style={styles.criteriaItem}>
-              <Text style={styles.criteriaValue}>$0.50-$50</Text>
+              <Text style={styles.criteriaValue}>
+                {scannerSettings.includePennyStocks ? '$0+' : '$0.50'}
+                -
+                {scannerSettings.includeLargeStocks ? 'Any' : '$50'}
+              </Text>
               <Text style={styles.criteriaLabel}>Price</Text>
             </View>
           </View>
         </View>
-        
+
         {/* Rapid Mover Criteria */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardIcon}>⚡</Text>
+            <FontAwesome6 name="bolt-lightning" size={18} color="#FBBF24" style={styles.cardIcon} />
             <Text style={styles.cardTitle}>Rapid Mover Scanner</Text>
           </View>
-          
+
           <View style={styles.criteriaGrid}>
             <View style={styles.criteriaItem}>
               <Text style={styles.criteriaValue}>10%+</Text>
@@ -421,7 +404,11 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Text style={styles.criteriaLabel}>Float</Text>
             </View>
             <View style={styles.criteriaItem}>
-              <Text style={styles.criteriaValue}>$0.50-$50</Text>
+              <Text style={styles.criteriaValue}>
+                {scannerSettings.includePennyStocks ? '$0+' : '$0.50'}
+                -
+                {scannerSettings.includeLargeStocks ? 'Any' : '$50'}
+              </Text>
               <Text style={styles.criteriaLabel}>Price</Text>
             </View>
           </View>
@@ -431,36 +418,24 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* Heat Legend */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Heat Indicator Legend</Text>
-        
+
         <View style={styles.card}>
           <View style={styles.legendGrid}>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔥</Text>
+              <FontAwesome6 name="fire" size={20} color="#FF2D00" />
               <Text style={styles.legendText}>&lt;1 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔴</Text>
-              <Text style={styles.legendText}>1-3 min</Text>
+              <FontAwesome6 name="fire-flame-curved" size={18} color="#FF6B00" />
+              <Text style={styles.legendText}>1-5 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🟠</Text>
-              <Text style={styles.legendText}>3-5 min</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🟡</Text>
+              <FontAwesome6 name="fire-flame-simple" size={16} color="#FF9500" />
               <Text style={styles.legendText}>5-10 min</Text>
             </View>
             <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>⚪</Text>
-              <Text style={styles.legendText}>10-20 min</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>🔵</Text>
-              <Text style={styles.legendText}>20-30 min</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <Text style={styles.legendEmoji}>❄️</Text>
-              <Text style={styles.legendText}>30+ min</Text>
+              <FontAwesome6 name="snowflake" size={14} color="#6B7280" />
+              <Text style={styles.legendText}>10+ min</Text>
             </View>
           </View>
           <Text style={styles.legendNote}>
@@ -472,28 +447,18 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       {/* About Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>About</Text>
-        
+
         <View style={styles.card}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.linkRow}
             onPress={() => Linking.openURL('https://tradier.com')}
           >
             <Text style={styles.linkText}>Tradier API Documentation</Text>
             <Text style={styles.linkArrow}>→</Text>
           </TouchableOpacity>
-          
-          <View style={styles.divider} />
-          
-          <TouchableOpacity 
-            style={styles.linkRow}
-            onPress={() => Linking.openURL('https://finnhub.io')}
-          >
-            <Text style={styles.linkText}>Finnhub API Documentation</Text>
-            <Text style={styles.linkArrow}>→</Text>
-          </TouchableOpacity>
         </View>
-        
-        <Text style={styles.versionText}>Momentum Scanner v1.2.0</Text>
+
+        <Text style={styles.versionText}>Momentum Scanner v2.0.0 (Convex)</Text>
       </View>
     </ScrollView>
   );
@@ -598,7 +563,7 @@ const styles = StyleSheet.create({
   },
   rowSubtitle: {
     fontSize: 12,
-    color: '#666',
+    color: '#4ade80',
   },
   actionButton: {
     padding: 8,
@@ -608,15 +573,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
-  removeText: {
-    color: '#fbbf24',
-    fontWeight: '600',
-    fontSize: 14,
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 16,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#2a2a4a',
   },
-  divider: {
-    height: 1,
-    backgroundColor: '#2a2a4a',
-    marginVertical: 12,
+  statItem: {
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#4ade80',
+    marginBottom: 2,
+  },
+  statLabel: {
+    fontSize: 11,
+    color: '#666',
+    textTransform: 'uppercase',
   },
   innerDivider: {
     height: 1,
@@ -646,7 +623,7 @@ const styles = StyleSheet.create({
     color: '#666',
     lineHeight: 16,
   },
-  // Backend connection styles
+  // Push notification status styles
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -687,6 +664,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   testButton: {
+    flex: 1,
     backgroundColor: '#4ade80',
     paddingVertical: 10,
     paddingHorizontal: 20,
@@ -698,47 +676,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
-  serverUrl: {
-    fontSize: 11,
-    color: '#666',
-    marginTop: 8,
-  },
-  inputContainer: {
-    marginTop: 8,
-  },
-  textInput: {
+  // Universe styles
+  universeNote: {
     backgroundColor: '#0f0f1a',
-    borderWidth: 1,
-    borderColor: '#2a2a4a',
+    padding: 12,
     borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#fff',
-    fontSize: 14,
-    marginBottom: 8,
+    marginBottom: 16,
   },
-  inputButtons: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  cancelButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-  },
-  cancelButtonText: {
-    color: '#888',
-    fontWeight: '500',
-  },
-  saveButton: {
-    backgroundColor: '#4ade80',
-    paddingVertical: 8,
-    paddingHorizontal: 20,
-    borderRadius: 6,
-  },
-  saveButtonText: {
-    color: '#000',
-    fontWeight: '600',
+  universeNoteText: {
+    fontSize: 12,
+    color: '#666',
+    lineHeight: 18,
   },
   // Criteria styles
   criteriaGrid: {
@@ -772,10 +720,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '50%',
     paddingVertical: 6,
-  },
-  legendEmoji: {
-    fontSize: 16,
-    marginRight: 8,
+    gap: 8,
   },
   legendText: {
     fontSize: 13,
