@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,14 @@ import {
   TouchableOpacity,
   Dimensions,
 } from 'react-native';
+import { FontAwesome6 } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../App';
 import { useScanner, MomentumResult, RapidMoverResult } from '../context/ScannerContext';
+import StockDetailModal from '../components/StockDetailModal';
+import DashboardInfoModal from '../components/DashboardInfoModal';
+import { shouldSuppressTap } from '../utils/swipeGuard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -24,45 +28,56 @@ export default function DashboardScreen() {
     rapidLoading,
     rapidLastUpdate,
     marketMode,
+    activeHalts,
+    streamedSymbols,
   } = useScanner();
 
   // Panel visibility
   const [showMomentum, setShowMomentum] = useState(true);
   const [showRapid, setShowRapid] = useState(true);
 
-  // Highlight filter (default OFF = show all gappers)
-  const [highlightOnly, setHighlightOnly] = useState(false);
+  // Info modal state
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+
+  // Stock detail modal state
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [detailStock, setDetailStock] = useState<{ symbol: string; name: string; price: number; floatShares?: number | null } | null>(null);
+
+  const openDetailModal = (symbol: string, name: string, price: number, floatShares?: number | null) => {
+    if (shouldSuppressTap()) return;
+    setDetailStock({ symbol, name, price, floatShares });
+    setDetailModalVisible(true);
+  };
+
+  const closeDetailModal = () => {
+    setDetailModalVisible(false);
+    setDetailStock(null);
+  };
 
   const isRefreshing = momentumLoading || rapidLoading;
 
-  // Filter momentum results based on highlight toggle
-  const displayMomentumResults = highlightOnly
-    ? momentumResults.filter(r => r.meets_highlight_criteria)
-    : momentumResults;
+  // Build a Set of symbols that appear in BOTH scanners (cross-scanner highlight)
+  const crossScannerSymbols = useMemo(() => {
+    const momentumSymbols = new Set(momentumResults.map(r => r.symbol));
+    const cross = new Set<string>();
+    for (const r of rapidResults) {
+      if (momentumSymbols.has(r.symbol)) cross.add(r.symbol);
+    }
+    return cross;
+  }, [momentumResults, rapidResults]);
 
-  // Filter rapid results based on highlight toggle
-  const displayRapidResults = highlightOnly
-    ? rapidResults.filter(r => r.meets_highlight_criteria)
-    : rapidResults;
-
-  // Count highlighted stocks for display
-  const highlightedCount = momentumResults.filter(r => r.meets_highlight_criteria).length;
-  const rapidHighlightedCount = rapidResults.filter(r => r.meets_highlight_criteria).length;
-
-  const getHeatEmoji = (seconds: number): string => {
-    if (seconds < 60) return '🔥';
-    if (seconds < 180) return '🔴';
-    if (seconds < 300) return '🟠';
-    if (seconds < 600) return '🟡';
-    if (seconds < 1200) return '⚪';
-    if (seconds < 1800) return '🔵';
-    return '❄️';
+  const getHeatIcon = (seconds: number) => {
+    if (seconds < 60) return <FontAwesome6 name="fire" size={16} color="#FF2D00" />;
+    if (seconds < 300) return <FontAwesome6 name="fire-flame-curved" size={14} color="#FF6B00" />;
+    if (seconds < 600) return <FontAwesome6 name="fire-flame-simple" size={12} color="#FF9500" />;
+    return <FontAwesome6 name="snowflake" size={10} color="#6B7280" />;
   };
 
   const formatFloat = (shares: number | null): string => {
-    if (shares === null || shares === undefined) return 'N/A';
-    if (shares >= 1000000) return `${(shares / 1000000).toFixed(1)}M`;
-    return `${(shares / 1000).toFixed(0)}K`;
+    if (shares === null || shares === undefined || shares >= 1_000_000_000) return 'N/A';
+    if (shares >= 1_000_000) return `${(shares / 1_000_000).toFixed(1)}M`;
+    if (shares >= 1_000) return `${(shares / 1_000).toFixed(0)}K`;
+    return `${shares}`;
   };
 
   const formatTime = (date: Date | null): string => {
@@ -70,16 +85,29 @@ export default function DashboardScreen() {
     return date.toLocaleTimeString();
   };
 
-  const getMarketModeDisplay = () => {
+  const getMarketIcon = () => {
     switch (marketMode) {
       case 'premarket':
-        return '🌅 PRE-MARKET';
+        return <FontAwesome6 name="cloud-sun" size={10} color="#F59E0B" />;
       case 'afterhours':
-        return '🌙 AFTER-HOURS';
+        return <FontAwesome6 name="moon" size={10} color="#818CF8" />;
       case 'market':
-        return '☀️ MARKET HOURS';
+        return <FontAwesome6 name="sun" size={10} color="#FBBF24" />;
       default:
-        return '🌠 CLOSED';
+        return <FontAwesome6 name="clock" size={10} color="#6B7280" />;
+    }
+  };
+
+  const getMarketModeLabel = () => {
+    switch (marketMode) {
+      case 'premarket':
+        return 'PRE-MARKET';
+      case 'afterhours':
+        return 'AFTER-HOURS';
+      case 'market':
+        return 'MARKET HOURS';
+      default:
+        return 'CLOSED';
     }
   };
 
@@ -93,76 +121,94 @@ export default function DashboardScreen() {
   };
 
   // Compact momentum card for split view (with highlight support)
-  const renderMomentumItem = ({ item }: { item: MomentumResult }) => (
-    <View style={[
-      styles.splitCard,
-      item.meets_highlight_criteria && styles.splitCardHighlighted
-    ]}>
-      <View style={styles.splitHeader}>
-        <Text style={styles.heatEmoji}>{getHeatEmoji(item.seconds_on_list)}</Text>
-        <Text style={styles.splitSymbol}>{item.symbol}</Text>
-        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
-        {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
-        <View style={styles.splitHeaderSpacer} />
-        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+  const renderMomentumItem = ({ item }: { item: MomentumResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
+    >
+      <View style={[
+        styles.splitCard,
+        crossScannerSymbols.has(item.symbol) && styles.splitCardHighlighted
+      ]}>
+        <View style={styles.splitHeader}>
+          <View style={styles.heatIcon}>{getHeatIcon(item.seconds_on_list)}</View>
+          <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {halt && <Text style={styles.haltBadge}>HALT</Text>}
+          {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
+          {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
+          <View style={styles.splitHeaderSpacer} />
+          <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+        </View>
+        <View style={styles.splitStats}>
+          <Text style={[styles.splitStat, item.gap_percent >= 0 ? styles.positive : styles.negative]}>
+            {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(0)}%
+          </Text>
+          <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
+        </View>
       </View>
-      <View style={styles.splitStats}>
-        <Text style={[styles.splitStat, item.gap_percent >= 0 ? styles.positive : styles.negative]}>
-          {item.gap_percent >= 0 ? '+' : ''}{item.gap_percent.toFixed(0)}%
-        </Text>
-        <Text style={styles.splitStat}>{item.relative_volume.toFixed(1)}x</Text>
-      </View>
-    </View>
+    </TouchableOpacity>
   );
+  };
 
   // Compact rapid mover card for split view (with highlight support)
-  const renderRapidItem = ({ item }: { item: RapidMoverResult }) => (
-    <View style={[
-      styles.splitCard,
-      item.is_hot && styles.splitCardHot,
-      item.meets_highlight_criteria && styles.splitCardHighlighted
-    ]}>
-      <View style={styles.splitHeader}>
-        <Text style={styles.heatEmoji}>{item.is_hot ? '🔥' : getHeatEmoji(item.seconds_on_list)}</Text>
-        <Text style={styles.splitSymbol}>{item.symbol}</Text>
-        {item.has_fresh_news && <Text style={styles.newsIcon}>📰</Text>}
-        {item.meets_highlight_criteria && <Text style={styles.setupBadge}>SETUP</Text>}
-        <View style={styles.splitHeaderSpacer} />
-        <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+  const renderRapidItem = ({ item }: { item: RapidMoverResult }) => {
+    const halt = activeHalts.get(item.symbol);
+    return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => openDetailModal(item.symbol, item.name, item.price, item.float_shares)}
+    >
+      <View style={[
+        styles.splitCard,
+        item.is_hot && styles.splitCardHot,
+        crossScannerSymbols.has(item.symbol) && styles.splitCardHighlighted
+      ]}>
+        <View style={styles.splitHeader}>
+          <View style={styles.heatIcon}>{item.is_hot ? <FontAwesome6 name="fire" size={16} color="#FF2D00" /> : getHeatIcon(item.seconds_on_list)}</View>
+          <Text style={styles.splitSymbol}>{item.symbol}</Text>
+          {halt && <Text style={styles.haltBadge}>HALT</Text>}
+          {streamedSymbols.has(item.symbol) && <Text style={styles.liveBadge}>LIVE</Text>}
+          {item.has_fresh_news && <FontAwesome6 name="newspaper" size={10} color="#60a5fa" style={styles.newsIcon} />}
+          <View style={styles.splitHeaderSpacer} />
+          <Text style={styles.splitPrice}>${item.price.toFixed(2)}</Text>
+        </View>
+        <View style={styles.splitStats}>
+          <Text style={[
+            styles.splitStat,
+            item.change_2min >= 0 ? styles.positive : styles.negative
+          ]}>
+            {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
+          </Text>
+          <Text style={styles.splitStat}>
+            {item.volume_delta !== null && item.volume_delta !== undefined
+              ? item.volume_delta >= 1_000_000
+                ? `${(item.volume_delta / 1_000_000).toFixed(1)}M vol`
+                : item.volume_delta >= 1000
+                  ? `${(item.volume_delta / 1000).toFixed(1)}K vol`
+                  : `${item.volume_delta} vol`
+              : '--'}
+          </Text>
+        </View>
       </View>
-      <View style={styles.splitStats}>
-        <Text style={[
-          styles.splitStat,
-          item.change_2min >= 0 ? styles.positive : styles.negative
-        ]}>
-          {item.change_2min >= 0 ? '+' : ''}{item.change_2min.toFixed(1)}%
-        </Text>
-        <Text style={styles.splitStat}>{formatFloat(item.float_shares)}</Text>
-      </View>
-    </View>
+    </TouchableOpacity>
   );
+  };
 
   // Header component for momentum FlatList
   const MomentumHeader = () => (
     <View>
       <View style={styles.panelHeader}>
-        <Text style={styles.panelTitle}>🚀 Momentum</Text>
+        <Text style={styles.panelTitle}><FontAwesome6 name="arrow-trend-up" size={14} color="#818CF8" /> Momentum</Text>
         <View style={styles.panelHeaderRight}>
           {momentumLoading && <Text style={styles.refreshingDot}>●</Text>}
-          <Text style={styles.panelCount}>
-            {highlightOnly ? highlightedCount : momentumResults.length}
-            {!highlightOnly && highlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({highlightedCount})</Text>
-            )}
-          </Text>
+          <Text style={styles.panelCount}>{momentumResults.length}</Text>
         </View>
       </View>
       <View style={styles.panelSubheader}>
         <Text style={styles.panelCriteria}>
-          {highlightOnly
-            ? `${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ • RVol 5x+ • Float <10M`
-            : `All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`
-          }
+          {`All ${marketMode === 'afterhours' ? 'AH' : 'Gap'} 20%+ Gappers`}
         </Text>
         <Text style={styles.panelTime}>{formatTime(momentumLastUpdate)}</Text>
       </View>
@@ -173,24 +219,14 @@ export default function DashboardScreen() {
   const RapidHeader = () => (
     <View>
       <View style={styles.panelHeader}>
-        <Text style={styles.panelTitle}>⚡ Rapid</Text>
+        <Text style={styles.panelTitle}><FontAwesome6 name="bolt-lightning" size={14} color="#FBBF24" /> Rapid</Text>
         <View style={styles.panelHeaderRight}>
           {rapidLoading && <Text style={styles.refreshingDot}>●</Text>}
-          <Text style={styles.panelCount}>
-            {highlightOnly ? rapidHighlightedCount : rapidResults.length}
-            {!highlightOnly && rapidHighlightedCount > 0 && (
-              <Text style={styles.highlightedSubcount}> ({rapidHighlightedCount})</Text>
-            )}
-          </Text>
+          <Text style={styles.panelCount}>{rapidResults.length}</Text>
         </View>
       </View>
       <View style={styles.panelSubheader}>
-        <Text style={styles.panelCriteria}>
-          {highlightOnly
-            ? '7%+ in 2min • Float <10M • $0.50-$20'
-            : '7%+ in 2min • Setup: Float <10M'
-          }
-        </Text>
+        <Text style={styles.panelCriteria}>7%+ in 2min</Text>
         <Text style={styles.panelTime}>{formatTime(rapidLastUpdate)}</Text>
       </View>
     </View>
@@ -200,17 +236,13 @@ export default function DashboardScreen() {
 
   const MomentumEmptyComponent = (
     <View style={styles.emptyPanel}>
-      <Text style={styles.emptyText}>
-        {highlightOnly ? 'No setups' : 'No gappers'}
-      </Text>
+      <Text style={styles.emptyText}>No gappers</Text>
     </View>
   );
 
   const RapidEmptyComponent = (
     <View style={styles.emptyPanel}>
-      <Text style={styles.emptyText}>
-        {highlightOnly ? 'No setups' : 'No movers'}
-      </Text>
+      <Text style={styles.emptyText}>No movers</Text>
     </View>
   );
 
@@ -220,9 +252,9 @@ export default function DashboardScreen() {
       <View style={styles.header}>
         <View style={styles.marketBadge}>
           <Text style={styles.marketText}>
-            {getMarketModeDisplay()}
+            {getMarketIcon()} {getMarketModeLabel()}
             {' • '}
-            <Text style={styles.refreshInfo}>🚀 15s • ⚡ 5s</Text>
+            <Text style={styles.refreshInfo}><FontAwesome6 name="arrow-trend-up" size={10} color="#818CF8" /> 15s • <FontAwesome6 name="bolt-lightning" size={10} color="#FBBF24" /> 5s</Text>
           </Text>
           {marketMode === 'afterhours' && (
             <Text style={styles.afterhoursNote}>Gap = change from 4PM close</Text>
@@ -236,7 +268,7 @@ export default function DashboardScreen() {
             onPress={() => setShowMomentum(!showMomentum)}
           >
             <Text style={[styles.toggleText, showMomentum && styles.toggleTextActive]}>
-              🚀 ({displayMomentumResults.length})
+              <FontAwesome6 name="arrow-trend-up" size={12} color={showMomentum ? '#818CF8' : '#888'} /> ({momentumResults.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -244,15 +276,7 @@ export default function DashboardScreen() {
             onPress={() => setShowRapid(!showRapid)}
           >
             <Text style={[styles.toggleText, showRapid && styles.toggleTextActive]}>
-              ⚡ ({displayRapidResults.length})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.highlightToggle, highlightOnly && styles.highlightToggleActive]}
-            onPress={() => setHighlightOnly(!highlightOnly)}
-          >
-            <Text style={[styles.highlightToggleText, highlightOnly && styles.highlightToggleTextActive]}>
-              {highlightOnly ? 'Setups' : 'All'}
+              <FontAwesome6 name="bolt-lightning" size={12} color={showRapid ? '#FBBF24' : '#888'} /> ({rapidResults.length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -263,9 +287,9 @@ export default function DashboardScreen() {
         {showMomentum && (
           <View style={[styles.panel, { width: panelWidth }]}>
             <FlatList
-              data={displayMomentumResults}
+              data={momentumResults}
               renderItem={renderMomentumItem}
-              keyExtractor={(item) => `mom-${item.symbol}`}
+              keyExtractor={(item, index) => `mom-${item.symbol}-${index}`}
               style={styles.panelList}
               ListHeaderComponent={MomentumHeader}
               stickyHeaderIndices={[0]}
@@ -277,9 +301,9 @@ export default function DashboardScreen() {
         {showRapid && (
           <View style={[styles.panel, { width: panelWidth }]}>
             <FlatList
-              data={displayRapidResults}
+              data={rapidResults}
               renderItem={renderRapidItem}
-              keyExtractor={(item) => item.hit_id}
+              keyExtractor={(item, index) => `${item.hit_id}-${index}`}
               style={styles.panelList}
               ListHeaderComponent={RapidHeader}
               stickyHeaderIndices={[0]}
@@ -298,10 +322,30 @@ export default function DashboardScreen() {
 
       {/* Legend */}
       <View style={styles.legend}>
-        <Text style={styles.legendText}>
-          🔥 Hot/New  🔴 1-3m  🟠 3-5m  🟡 5-10m  ⚪ Fading
-        </Text>
+        <View style={styles.legendIcons}>
+          <FontAwesome6 name="fire" size={12} color="#FF2D00" /><Text style={styles.legendText}> &lt;1m  </Text>
+          <FontAwesome6 name="fire-flame-curved" size={11} color="#FF6B00" /><Text style={styles.legendText}> 1-5m  </Text>
+          <FontAwesome6 name="fire-flame-simple" size={10} color="#FF9500" /><Text style={styles.legendText}> 5-10m  </Text>
+          <FontAwesome6 name="snowflake" size={9} color="#6B7280" /><Text style={styles.legendText}> 10m+</Text>
+        </View>
+        <TouchableOpacity style={styles.legendInfoButton} onPress={() => setInfoModalVisible(true)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <FontAwesome6 name="circle-info" size={14} color="#4ade80" />
+        </TouchableOpacity>
       </View>
+
+      {/* Stock Detail Modal */}
+      <StockDetailModal
+        visible={detailModalVisible}
+        symbol={detailStock?.symbol || ''}
+        companyName={detailStock?.name}
+        currentPrice={detailStock?.price}
+        floatShares={detailStock?.floatShares}
+        haltInfo={detailStock ? activeHalts.get(detailStock.symbol) : undefined}
+        onClose={closeDetailModal}
+      />
+
+      {/* Dashboard Info Modal */}
+      <DashboardInfoModal visible={infoModalVisible} onClose={() => setInfoModalVisible(false)} />
     </View>
   );
 }
@@ -438,25 +482,44 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: '#4ade80',
   },
-  setupBadge: {
+  haltBadge: {
     fontSize: 8,
-    fontWeight: 'bold',
-    color: '#000',
-    backgroundColor: '#4ade80',
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#ef4444',
     paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 3,
-    marginRight: 6,
+    marginRight: 4,
     overflow: 'hidden',
+    letterSpacing: 0.5,
+  },
+  liveBadge: {
+    fontSize: 7,
+    fontWeight: '800',
+    color: '#fff',
+    backgroundColor: '#6366f1',
+    paddingHorizontal: 3,
+    paddingVertical: 1,
+    borderRadius: 3,
+    marginRight: 4,
+    overflow: 'hidden',
+    letterSpacing: 0.5,
   },
   splitHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 4,
   },
-  heatEmoji: {
-    fontSize: 12,
+  heatIcon: {
+    width: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 4,
+  },
+  legendIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   splitSymbol: {
     fontSize: 13,
@@ -513,38 +576,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   legend: {
-    padding: 8,
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
+    padding: 8,
+    paddingHorizontal: 12,
     backgroundColor: '#0f0f1a',
+  },
+  legendInfoButton: {
+    position: 'absolute',
+    right: 12,
   },
   legendText: {
     fontSize: 9,
     color: '#555',
-  },
-  highlightToggle: {
-    backgroundColor: '#1a1a2e',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#2a2a4a',
-  },
-  highlightToggleActive: {
-    backgroundColor: '#2a3a2a',
-    borderColor: '#4ade80',
-  },
-  highlightToggleText: {
-    color: '#666',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  highlightToggleTextActive: {
-    color: '#4ade80',
-  },
-  highlightedSubcount: {
-    color: '#4ade80',
-    fontSize: 12,
-    fontWeight: 'normal',
   },
 });
