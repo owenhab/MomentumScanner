@@ -12,6 +12,20 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { fetchHistoricalData } from "./lib/tradierApi";
 
+// Maximum age (in calendar days) for a history bar to be considered valid.
+// Bars older than this are likely from thinly-traded ADRs or stocks with
+// sparse Tradier data and would produce bogus prevClose values.
+const MAX_BAR_AGE_DAYS = 5;
+
+/** Returns true if the bar date is within MAX_BAR_AGE_DAYS of today. */
+function isBarDateFresh(barDate: string): boolean {
+  const bar = new Date(barDate + "T00:00:00Z");
+  const now = new Date();
+  const diffMs = now.getTime() - bar.getTime();
+  const diffDays = diffMs / (24 * 60 * 60 * 1000);
+  return diffDays <= MAX_BAR_AGE_DAYS;
+}
+
 // ============================================
 // SYMBOL FETCHING FROM NASDAQ SCREENER
 // ============================================
@@ -285,6 +299,11 @@ export const fetchVolumeBatch = internalAction({
         const history = await fetchHistoricalData(symbol, apiKey, 90);
 
         if (history.length >= 10) {
+          const lastBarDate = history[history.length - 1]?.date ?? "";
+
+          // Skip if the last bar is too old (thinly-traded stocks / sparse Tradier data)
+          if (!lastBarDate || !isBarDateFresh(lastBarDate)) continue;
+
           // Calculate 60-day average volume (exclude last day)
           const volumes = history
             .slice(0, -1)
@@ -374,15 +393,19 @@ export const refreshPricesBatch = internalAction({
         if (history.length >= 1) {
           const lastBarDate = history[history.length - 1]?.date ?? "";
           let prevClose: number;
+          let prevCloseDate: string;
 
           // If today's bar exists, use the bar before it
           if (lastBarDate === today && history.length >= 2) {
             prevClose = history[history.length - 2]?.close ?? 0;
+            prevCloseDate = history[history.length - 2]?.date ?? "";
           } else {
             prevClose = history[history.length - 1]?.close ?? 0;
+            prevCloseDate = lastBarDate;
           }
 
-          if (prevClose > 0) {
+          // Skip if the bar is too old (thinly-traded stocks / sparse Tradier data)
+          if (prevClose > 0 && prevCloseDate && isBarDateFresh(prevCloseDate)) {
             updates.push({ symbol, prevClose });
           }
         }
@@ -596,6 +619,11 @@ export const fetchNewListingsVolumeBatch = internalAction({
         const history = await fetchHistoricalData(symbol, apiKey, 90);
 
         if (history.length >= 1) {
+          const lastBarDate = history[history.length - 1]?.date ?? "";
+
+          // Skip if the last bar is too old (thinly-traded stocks / sparse Tradier data)
+          if (!lastBarDate || !isBarDateFresh(lastBarDate)) continue;
+
           const prevClose = history[history.length - 1]?.close ?? 0;
 
           if (prevClose > 0) {

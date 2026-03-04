@@ -105,6 +105,14 @@ export const RAPID_HOT_FADE_SECONDS = 10;
 export const MAX_RAPID_RESULTS = 50;
 
 // ============================================
+// RAPID MOVER NOTIFICATION GATE
+// ============================================
+// Only send push notifications after a symbol triggers 2+ times within this window.
+export const RAPID_NOTIFY_MIN_HITS = 2;
+export const RAPID_NOTIFY_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+export const RAPID_NOTIFY_COOLDOWN_MS = 3 * 60 * 1000; // 3 min cooldown after sending a notification
+
+// ============================================
 // STAGNATION-BASED HALT DETECTION
 // ============================================
 export const STAGNATION_THRESHOLD_MS = 15_000;       // 15s of unchanged price = stagnant

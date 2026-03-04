@@ -187,6 +187,14 @@ function handleSummary(event: SummaryEvent, stateManager: SymbolStateManager): v
   // Summary events provide reliable prevClose and open
   if (event.prevClose > 0) {
     state.prevClose = event.prevClose;
+
+    // Seed lastPrice from prevClose so the tick-jump check (Layer 4)
+    // has a baseline even before the first accepted timesale.
+    // Without this, the first post-warmup trade has no lastPrice to
+    // compare against, allowing bad ticks to slip through.
+    if (state.lastPrice === null) {
+      state.lastPrice = event.prevClose;
+    }
   }
   if (event.open > 0) {
     state.sessionOpen = event.open;

@@ -425,3 +425,33 @@ export function passesPriceFilter(
 export function isStaleStock(volumeUpdated: number, now: number): boolean {
   return now - volumeUpdated > MAX_PREVCLOSE_AGE_MS;
 }
+
+/**
+ * Bad-tick filter for the REST/cron path.
+ * Compares the current price against the most recent snapshot price.
+ * Mirrors the streaming bridge's Layer 4 tick-jump check (MAX_TICK_JUMP_PCT = 50%).
+ * Returns true if the price looks like a bad tick and should be skipped.
+ */
+const REST_MAX_TICK_JUMP_PCT = 50;
+
+export function isBadTick(
+  price: number,
+  history: PriceHistoryEntry[]
+): boolean {
+  if (history.length === 0) return false;
+
+  // Find the most recent snapshot with a valid price
+  let latest: PriceHistoryEntry | null = null;
+  for (const entry of history) {
+    if (entry.price > 0) {
+      if (!latest || entry.recordedAt > latest.recordedAt) {
+        latest = entry;
+      }
+    }
+  }
+
+  if (!latest) return false;
+
+  const tickChange = Math.abs((price - latest.price) / latest.price) * 100;
+  return tickChange > REST_MAX_TICK_JUMP_PCT;
+}

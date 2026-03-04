@@ -139,6 +139,7 @@ export default defineSchema({
     lastSeenPrice: v.optional(v.number()),          // Price on previous scan cycle
     stagnantSince: v.optional(v.number()),           // Timestamp when price first stopped changing
     haltCheckTriggeredAt: v.optional(v.number()),    // When we last triggered an early halt check
+    lastNotifiedAt: v.optional(v.number()),            // When we last sent a push notification for this symbol
   }).index("by_symbol", ["symbol"]),
 
   // ============================================

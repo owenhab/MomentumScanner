@@ -160,6 +160,12 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
   const lastMomentumHotPrices = useRef<Map<string, number>>(new Map());
   const lastRapidHotPrices = useRef<Map<string, number>>(new Map());
 
+  // Rapid notification gate: 2+ hits in 5 min, 3 min cooldown between notifications
+  const rapidFirstSeenTime = useRef<Map<string, number>>(new Map());
+  const rapidLastNotifiedAt = useRef<Map<string, number>>(new Map());
+  const RAPID_NOTIFY_WINDOW = 5 * 60 * 1000;   // 5 minutes
+  const RAPID_NOTIFY_COOLDOWN = 3 * 60 * 1000;  // 3 minutes
+
   // Notification callbacks (set by the component using notifications hook)
   const notificationCallbacks = useRef<NotificationCallback | null>(null);
 
@@ -232,22 +238,29 @@ export function ScannerProvider({ children }: { children: ReactNode }) {
         result.hot_price !== previousHotPrice &&
         result.seconds_on_list < 5;
 
-      // Send notifications
+      // Send notifications — gated: 2+ hits in 5 min, 3 min cooldown
+      const now = Date.now();
       if (notificationCallbacks.current) {
         if (isNew) {
-          notificationCallbacks.current.onNewStock(
-            'rapid',
-            result.symbol,
-            result.price,
-            result.change_2min
-          );
+          // First hit — record time but don't notify
+          rapidFirstSeenTime.current.set(result.symbol, now);
         } else if (isHotAgain && previousHotPrice) {
-          notificationCallbacks.current.onHotAgain(
-            'rapid',
-            result.symbol,
-            result.price,
-            previousHotPrice
-          );
+          const firstSeen = rapidFirstSeenTime.current.get(result.symbol);
+          const lastNotified = rapidLastNotifiedAt.current.get(result.symbol);
+          const withinWindow = firstSeen && (now - firstSeen) <= RAPID_NOTIFY_WINDOW;
+          const offCooldown = !lastNotified || (now - lastNotified) >= RAPID_NOTIFY_COOLDOWN;
+
+          if (withinWindow && offCooldown) {
+            notificationCallbacks.current.onHotAgain(
+              'rapid',
+              result.symbol,
+              result.price,
+              previousHotPrice
+            );
+            rapidLastNotifiedAt.current.set(result.symbol, now);
+          }
+          // Reset window anchor to latest trigger for rolling behavior
+          rapidFirstSeenTime.current.set(result.symbol, now);
         }
       }
 

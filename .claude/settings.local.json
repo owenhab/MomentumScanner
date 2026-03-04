@@ -52,7 +52,11 @@
       "WebFetch(domain:docs.alpaca.markets)",
       "Bash(test:*)",
       "Bash(npx expo-cli lint)",
-      "Bash(npx expo lint:*)"
+      "Bash(npx expo lint:*)",
+      "Bash(git log --all --oneline --grep=\"halt\\\\|BATL\\\\|filter\" -i)",
+      "Bash(git log --all --format=\"%H %s\" --grep=\"highlight\\\\|filter\" -i)",
+      "Bash(./node_modules/.bin/tsc --noEmit --project convex/tsconfig.json)",
+      "Bash(./node_modules/typescript/bin/tsc --noEmit)"
     ]
   }
 }

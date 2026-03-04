@@ -95,6 +95,7 @@ export const getRapidTracking = internalQuery({
       lastSeenPrice: t.lastSeenPrice,
       stagnantSince: t.stagnantSince,
       haltCheckTriggeredAt: t.haltCheckTriggeredAt,
+      lastNotifiedAt: t.lastNotifiedAt,
     }));
   },
 });
@@ -163,6 +164,7 @@ export const updateRapidTrackingBatch = internalMutation({
         consolidationLow: v.optional(v.number()),
         peakSinceTrigger: v.optional(v.number()),
         consolidationLockedAt: v.optional(v.number()),
+        lastNotifiedAt: v.optional(v.number()),
       })
     ),
   },
@@ -181,6 +183,7 @@ export const updateRapidTrackingBatch = internalMutation({
           consolidationLow: update.consolidationLow,
           peakSinceTrigger: update.peakSinceTrigger,
           consolidationLockedAt: update.consolidationLockedAt,
+          lastNotifiedAt: update.lastNotifiedAt,
           // Reset stagnation state on re-trigger (fresh trigger = no longer stagnant)
           lastSeenPrice: update.lastHotPrice,
           stagnantSince: undefined,

@@ -34,6 +34,7 @@ import {
   checkRapidHighlight,
   passesPriceFilter,
   isStaleStock,
+  isBadTick,
   type PriceHistoryEntry,
   type StockInfo,
 } from "./lib/scannerHelpers";
@@ -192,6 +193,10 @@ export const evaluateStreamingBatch = internalMutation({
       const volume = quote.volume;
       if (!price || price <= 0) continue;
 
+      // Bad tick filter
+      const symbolHistory5min = history5min.get(symbol) ?? [];
+      if (isBadTick(price, symbolHistory5min)) continue;
+
       // Always record for snapshot (even if filtered out by price)
       momSnapshotData[symbol] = { p: price };
 
@@ -225,8 +230,7 @@ export const evaluateStreamingBatch = internalMutation({
         isProven
       );
 
-      // 5-min change
-      const symbolHistory5min = history5min.get(symbol) ?? [];
+      // 5-min change (reuse symbolHistory5min from bad-tick check above)
       const change5min = calculateChange5min(price, symbolHistory5min, now);
 
       // News
@@ -331,6 +335,10 @@ export const evaluateStreamingBatch = internalMutation({
       const volume = quote.volume;
       if (!price || price <= 0) continue;
 
+      // Bad tick filter
+      const symbolHistory2min = history2min.get(symbol) ?? [];
+      if (isBadTick(price, symbolHistory2min)) continue;
+
       // Always record for snapshot
       rapidSnapshotData[symbol] = { p: price, v: volume || undefined };
 
@@ -341,9 +349,6 @@ export const evaluateStreamingBatch = internalMutation({
 
       // Staleness check
       if (isStaleStock(stockInfo.volumeUpdated ?? 0, now)) continue;
-
-      // 2-min change
-      const symbolHistory2min = history2min.get(symbol) ?? [];
       const changeResult = calculateChange2min(price, symbolHistory2min, now);
       if (!changeResult) continue;
 

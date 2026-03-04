@@ -39,11 +39,21 @@ export class SymbolStateManager {
   /**
    * Mark global warmup as complete — all symbols can now push data.
    * Called once after WARMUP_MS elapses from WebSocket connect.
+   *
+   * Also seeds lastPrice from prevClose for any symbol that received a
+   * summary event during warmup but no accepted timesale yet. This ensures
+   * the tick-jump check (Layer 4 in staleFilter) has a baseline for the
+   * first post-warmup trade, preventing bad ticks from slipping through.
    */
   completeGlobalWarmup(): void {
     this.globalWarmupDone = true;
     for (const state of this.states.values()) {
       state.isWarmedUp = true;
+
+      // Seed lastPrice from prevClose if no trades were accepted yet
+      if (state.lastPrice === null && state.prevClose !== null && state.prevClose > 0) {
+        state.lastPrice = state.prevClose;
+      }
     }
   }
 

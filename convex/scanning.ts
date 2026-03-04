@@ -46,7 +46,10 @@ import {
   STAGNATION_COOLDOWN_MS,
   STAGNATION_VOLATILITY_WINDOW_MS,
   STAGNATION_MIN_VOLUME,
+  RAPID_NOTIFY_WINDOW_MS,
+  RAPID_NOTIFY_COOLDOWN_MS,
 } from "./lib/config";
+import { isBadTick } from "./lib/scannerHelpers";
 
 // ============================================
 // MOMENTUM SCAN ORCHESTRATOR
@@ -229,7 +232,13 @@ export const runMomentumScan = internalAction({
 
         if (!price || price <= 0) continue;
 
-        // ALWAYS collect for snapshot BEFORE filtering
+        // BAD TICK FILTER — reject prices that jump >50% from the most recent
+        // snapshot. Mirrors the streaming bridge's Layer 4 tick-jump check.
+        // Must run BEFORE snapshot recording so bad ticks don't pollute history.
+        const symbolHistory = priceHistoryMap[symbol] ?? [];
+        if (isBadTick(price, symbolHistory)) continue;
+
+        // ALWAYS collect for snapshot AFTER bad-tick filter
         // This ensures we have complete price history for all stocks,
         // even when they cross in/out of price thresholds
         snapshotData[symbol] = { p: price };
@@ -292,7 +301,6 @@ export const runMomentumScan = internalAction({
           price <= HIGHLIGHT_MAX_PRICE;
 
         // Calculate 5-min change from price history
-        const symbolHistory = priceHistoryMap[symbol] ?? [];
         let change5min = 0;
         if (symbolHistory.length > 0) {
           const targetTime = now - PRICE_HISTORY_MINUTES * 60 * 1000;
@@ -636,8 +644,11 @@ export const runRapidScan = internalAction({
 
         if (!price || price <= 0) continue;
 
-        // Collect for snapshot BEFORE price filtering so we have history
-        // when stocks cross price thresholds
+        // BAD TICK FILTER (same as momentum scanner)
+        const symbolHistory = priceHistoryMap[symbol] ?? [];
+        if (isBadTick(price, symbolHistory)) continue;
+
+        // Collect for snapshot AFTER bad-tick filter
         snapshotData[symbol] = { p: price, v: volume || undefined };
 
         // PRICE UNIVERSE FILTERING (same logic as momentum)
@@ -653,9 +664,6 @@ export const runRapidScan = internalAction({
         // STALENESS CHECK (same logic as momentum)
         const volumeUpdated = stockInfoCheck?.volumeUpdated ?? 0;
         if (now - volumeUpdated > MAX_PREVCLOSE_AGE_MS) continue;
-
-        // Calculate 2-min change from price history
-        const symbolHistory = priceHistoryMap[symbol] ?? [];
         const windowStart = now - 120000; // 2 minutes
 
         const pricesInWindow = symbolHistory
@@ -873,6 +881,23 @@ export const runRapidScan = internalAction({
             : undefined,
         });
 
+        // Collect alerts for push notifications — only notify after 2+ hits in 5 min,
+        // and respect a 3-min cooldown after the last notification for this symbol.
+        const withinNotifyWindow = isHot && tracking &&
+          (now - tracking.lastTriggerTime) <= RAPID_NOTIFY_WINDOW_MS;
+        const offCooldown = !tracking?.lastNotifiedAt ||
+          (now - tracking.lastNotifiedAt) >= RAPID_NOTIFY_COOLDOWN_MS;
+        const shouldNotify = withinNotifyWindow && offCooldown;
+
+        if (shouldNotify) {
+          rapidAlerts.push({
+            symbol,
+            price,
+            changePercent: Math.round(change2min * 100) / 100,
+            alertType: "hotAgain",
+          });
+        }
+
         trackingUpdates.push({
           symbol,
           lastHotPrice: price,
@@ -882,16 +907,7 @@ export const runRapidScan = internalAction({
           consolidationLow: price,
           peakSinceTrigger: price,
           consolidationLockedAt: now,
-        });
-
-        // Collect alerts for push notifications
-        // Send for ALL qualifying stocks, not just highlighted ones,
-        // so push notifications match local notification behavior
-        rapidAlerts.push({
-          symbol,
-          price,
-          changePercent: Math.round(change2min * 100) / 100,
-          alertType: isHot ? "hotAgain" : "new",
+          lastNotifiedAt: shouldNotify ? now : tracking?.lastNotifiedAt,
         });
       }
 
