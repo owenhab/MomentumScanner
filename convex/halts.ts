@@ -11,7 +11,11 @@ import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { getEasternTime } from "./lib/market";
-import { getReasonText, getEstimatedResumption } from "./lib/haltUtils";
+import {
+  getReasonText,
+  getEstimatedResumption,
+  normalizeDateStr,
+} from "./lib/haltUtils";
 
 // ============================================
 // TYPES
@@ -42,12 +46,18 @@ interface NASDAQHaltRow {
 
 type HaltSource = "NYSE" | "NASDAQ" | "NYSE+NASDAQ";
 
+interface FeedResult<T> {
+  data: Map<string, T>;
+  healthy: boolean;
+}
+
 interface MergedHalt {
   symbol: string;
   name: string;
   exchange: string | undefined;
-  haltDate: string;
-  haltTime: string;
+  haltDateStr: string;
+  haltTimeStr: string;
+  haltStartEpoch: number;
   reasonCode: string | undefined;
   reasonText: string;
   resumptionTime: string | undefined;
@@ -59,7 +69,7 @@ interface MergedHalt {
 // NYSE CSV FETCHER
 // ============================================
 
-async function fetchNYSEHalts(): Promise<Map<string, NYSEHaltRow>> {
+async function fetchNYSEHalts(): Promise<FeedResult<NYSEHaltRow>> {
   try {
     const response = await fetch(
       "https://www.nyse.com/api/trade-halts/current/download",
@@ -67,21 +77,21 @@ async function fetchNYSEHalts(): Promise<Map<string, NYSEHaltRow>> {
     );
     if (!response.ok) {
       console.warn(`NYSE halt fetch failed: ${response.status}`);
-      return new Map();
+      return { data: new Map(), healthy: false };
     }
 
     const text = await response.text();
     const lines = text.trim().split("\n");
 
     // Validate header
-    if (lines.length < 1) return new Map();
+    if (lines.length < 1) return { data: new Map(), healthy: true };
     const header = lines[0].toLowerCase();
     if (!header.includes("halt") || !header.includes("symbol")) {
       console.warn("NYSE halt CSV: unexpected header format:", lines[0]);
-      return new Map();
+      return { data: new Map(), healthy: false };
     }
 
-    if (lines.length < 2) return new Map(); // No active halts
+    if (lines.length < 2) return { data: new Map(), healthy: true }; // No active halts
 
     const result = new Map<string, NYSEHaltRow>();
     for (let i = 1; i < lines.length; i++) {
@@ -115,10 +125,10 @@ async function fetchNYSEHalts(): Promise<Map<string, NYSEHaltRow>> {
       });
     }
 
-    return result;
+    return { data: result, healthy: true };
   } catch (err) {
     console.error("NYSE halt fetch error:", err);
-    return new Map();
+    return { data: new Map(), healthy: false };
   }
 }
 
@@ -149,7 +159,7 @@ function parseCSVLine(line: string): string[] {
 // NASDAQ RSS FETCHER
 // ============================================
 
-async function fetchNASDAQHalts(): Promise<Map<string, NASDAQHaltRow>> {
+async function fetchNASDAQHalts(): Promise<FeedResult<NASDAQHaltRow>> {
   try {
     const response = await fetch(
       "http://www.nasdaqtrader.com/rss.aspx?feed=tradehalts",
@@ -157,7 +167,7 @@ async function fetchNASDAQHalts(): Promise<Map<string, NASDAQHaltRow>> {
     );
     if (!response.ok) {
       console.warn(`NASDAQ halt RSS failed: ${response.status}`);
-      return new Map();
+      return { data: new Map(), healthy: false };
     }
 
     const text = await response.text();
@@ -215,10 +225,10 @@ async function fetchNASDAQHalts(): Promise<Map<string, NASDAQHaltRow>> {
       });
     }
 
-    return result;
+    return { data: result, healthy: true };
   } catch (err) {
     console.error("NASDAQ halt RSS error:", err);
-    return new Map();
+    return { data: new Map(), healthy: false };
   }
 }
 
@@ -247,12 +257,18 @@ function mergeHaltData(
       ? getReasonText(reasonCode)
       : nyseRow.reason || "Trading Halt";
 
+    const rawDate = nyseRow.haltDate || nasdaqRow?.haltDate || "";
+    const rawTime = nyseRow.haltTime || nasdaqRow?.haltTime || "";
+    const haltDateStr = normalizeDateStr(rawDate);
+    const haltStartEpoch = parseHaltTimeToEpoch(haltDateStr, rawTime) ?? Date.now();
+
     merged.push({
       symbol,
       name: nyseRow.name || nasdaqRow?.name || symbol,
       exchange: nyseRow.exchange || nasdaqRow?.market || undefined,
-      haltDate: nyseRow.haltDate || nasdaqRow?.haltDate || "",
-      haltTime: nyseRow.haltTime || nasdaqRow?.haltTime || "",
+      haltDateStr,
+      haltTimeStr: rawTime,
+      haltStartEpoch,
       reasonCode,
       reasonText,
       resumptionTime: resumptionQuoteTime || undefined,
@@ -268,12 +284,16 @@ function mergeHaltData(
     const reasonCode = nasdaqRow.reasonCode || undefined;
     const resumptionQuoteTime = nasdaqRow.resumptionQuoteTime || undefined;
 
+    const haltDateStr = normalizeDateStr(nasdaqRow.haltDate);
+    const haltStartEpoch = parseHaltTimeToEpoch(haltDateStr, nasdaqRow.haltTime) ?? Date.now();
+
     merged.push({
       symbol,
       name: nasdaqRow.name || symbol,
       exchange: nasdaqRow.market || undefined,
-      haltDate: nasdaqRow.haltDate,
-      haltTime: nasdaqRow.haltTime,
+      haltDateStr,
+      haltTimeStr: nasdaqRow.haltTime,
+      haltStartEpoch,
       reasonCode,
       reasonText: reasonCode ? getReasonText(reasonCode) : "Trading Halt",
       resumptionTime: resumptionQuoteTime || undefined,
@@ -365,24 +385,30 @@ export const fetchHaltData = internalAction({
         .map((h) => h.symbol)
     );
 
-    const [nyse, nasdaq] = await Promise.all([
+    const [nyseResult, nasdaqResult] = await Promise.all([
       fetchNYSEHalts(),
       fetchNASDAQHalts(),
     ]);
 
-    const merged = mergeHaltData(nyse, nasdaq);
+    const feedsHealthy = nyseResult.healthy || nasdaqResult.healthy;
+    const merged = mergeHaltData(nyseResult.data, nasdaqResult.data);
 
-    // Stagnation-triggered fetches are additive-only: they can detect new halts
-    // but won't mark existing halts as resumed (avoids flicker from feed gaps)
-    const isStagnationTriggered = source.startsWith("stagnation:");
+    console.log(
+      `[HALT FETCH] NYSE healthy=${nyseResult.healthy} (${nyseResult.data.size} halts), ` +
+      `NASDAQ healthy=${nasdaqResult.healthy} (${nasdaqResult.data.size} halts), ` +
+      `merged=${merged.length}`
+    );
 
-    // Strip `source` before writing — it's only used for logging
-    const haltsForDb = merged.map(({ source: _source, ...rest }) => rest);
+    // Prepare halts for database write
+    const haltsForDb = merged.map(({ source: haltSource, ...rest }) => ({
+      ...rest,
+      source: haltSource,
+    }));
 
     await ctx.runMutation(internal.haltQueries.writeHaltData, {
       halts: haltsForDb,
       fetchedAt: Date.now(),
-      additiveOnly: isStagnationTriggered,
+      feedsHealthy,
     });
 
     if (merged.length > 0) {
@@ -415,29 +441,18 @@ export const fetchHaltData = internalAction({
       if (!halt.reasonCode || !VOLATILITY_PAUSE_CODES.has(halt.reasonCode)) continue;
       if (previousVolatilitySymbols.has(halt.symbol)) continue; // Already tracked
 
-      // Compute delay: 5min+1sec from halt time, minus time already elapsed
-      const haltEpoch = parseHaltTimeToEpoch(halt.haltDate, halt.haltTime);
-      let delayMs: number;
+      // Use the pre-computed haltStartEpoch directly
+      const targetTime = halt.haltStartEpoch + RECHECK_AFTER_HALT_MS;
+      let delayMs = targetTime - now;
 
-      if (haltEpoch) {
-        const targetTime = haltEpoch + RECHECK_AFTER_HALT_MS;
-        delayMs = targetTime - now;
-        // If the target time already passed (halt was a while ago), recheck in 10s
-        if (delayMs < 5_000) delayMs = 10_000;
-        console.log(
-          `[HALT RECHECK] Scheduling for ${halt.symbol} (${halt.reasonCode}): ` +
-          `haltTime=${halt.haltTime}, haltEpoch=${new Date(haltEpoch).toISOString()}, ` +
-          `recheckAt=${new Date(now + delayMs).toISOString()}, delay=${Math.round(delayMs / 1000)}s`
-        );
-      } else {
-        // Couldn't parse halt time — just schedule 5min+1sec from now
-        delayMs = RECHECK_AFTER_HALT_MS;
-        console.warn(
-          `[HALT RECHECK] Parse failed for ${halt.symbol}: ` +
-          `haltDate="${halt.haltDate}", haltTime="${halt.haltTime}" — ` +
-          `defaulting to ${Math.round(delayMs / 1000)}s from now`
-        );
-      }
+      // If the target time already passed (halt was a while ago), recheck in 10s
+      if (delayMs < 5_000) delayMs = 10_000;
+
+      console.log(
+        `[HALT RECHECK] Scheduling for ${halt.symbol} (${halt.reasonCode}): ` +
+        `haltTime=${halt.haltTimeStr}, haltEpoch=${new Date(halt.haltStartEpoch).toISOString()}, ` +
+        `recheckAt=${new Date(now + delayMs).toISOString()}, delay=${Math.round(delayMs / 1000)}s`
+      );
 
       await ctx.scheduler.runAfter(delayMs, internal.halts.fetchHaltData, {
         triggeredBy: `volatility-recheck:${halt.symbol}`,

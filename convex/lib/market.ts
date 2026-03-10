@@ -78,6 +78,20 @@ export function isExtendedHours(): boolean {
 }
 
 /**
+ * Get the UTC epoch for the start of today in Eastern Time.
+ * Uses the same differential approach as getEasternTime() to avoid
+ * timezone offset arithmetic issues.
+ */
+export function getStartOfTodayET(): number {
+  const et = getEasternTime();
+  const startOfDay = new Date(
+    et.getFullYear(), et.getMonth(), et.getDate(), 0, 0, 0, 0
+  );
+  const diffMs = et.getTime() - startOfDay.getTime();
+  return Date.now() - diffMs;
+}
+
+/**
  * Check if current time is within active scanning hours.
  * Only allow live data fetching during 6:00 AM - 4:00 PM CST (7:00 AM - 5:00 PM ET).
  * Outside this window, scans should be skipped to conserve resources.

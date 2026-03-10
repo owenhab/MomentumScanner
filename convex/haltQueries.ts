@@ -9,6 +9,8 @@
 
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
+import { REQUIRED_MISSED_FETCHES } from "./lib/config";
+import { getStartOfTodayET } from "./lib/market";
 
 // ============================================
 // WRITE HALT DATA (called by cron action)
@@ -21,64 +23,107 @@ export const writeHaltData = internalMutation({
         symbol: v.string(),
         name: v.string(),
         exchange: v.optional(v.string()),
-        haltDate: v.string(),
-        haltTime: v.string(),
+        haltDateStr: v.string(),
+        haltTimeStr: v.string(),
+        haltStartEpoch: v.number(),
         reasonCode: v.optional(v.string()),
         reasonText: v.string(),
         resumptionTime: v.optional(v.string()),
         estimatedResumption: v.string(),
+        source: v.optional(v.string()),
       })
     ),
     fetchedAt: v.number(),
-    additiveOnly: v.optional(v.boolean()),
+    feedsHealthy: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const existing = await ctx.db.query("tradeHalts").collect();
-    const existingBySymbol = new Map(existing.map((h) => [h.symbol, h]));
+    // 1. Query only active halts using the index
+    const activeHalts = await ctx.db
+      .query("tradeHalts")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .collect();
+    const activeBySymbol = new Map(activeHalts.map((h) => [h.symbol, h]));
     const freshSymbols = new Set(args.halts.map((h) => h.symbol));
 
-    // 1. Mark active halts that disappeared from the feed as resumed.
-    //    Skip this step for additive-only calls (e.g. stagnation-triggered)
-    //    to avoid flicker from feed inconsistencies between cron cycles.
-    if (!args.additiveOnly) {
-      for (const record of existing) {
-        const isActive = (record.status ?? "active") === "active";
-        if (isActive && !freshSymbols.has(record.symbol)) {
-          const etFormatter = new Intl.DateTimeFormat("en-US", {
-            timeZone: "America/New_York",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hour12: false,
-          });
-          const resumeTimeStr = etFormatter.format(new Date(args.fetchedAt));
+    // 2. Handle active halts missing from fresh feed
+    for (const record of activeHalts) {
+      if (freshSymbols.has(record.symbol)) continue; // Still in feed, handled below
 
-          await ctx.db.patch(record._id, {
-            status: "resumed",
-            resumedAt: args.fetchedAt,
-            resumptionTime: record.resumptionTime || resumeTimeStr,
-            fetchedAt: args.fetchedAt,
-          });
-        }
+      // If feeds are unhealthy, don't touch any records
+      if (!args.feedsHealthy) continue;
+
+      const newMissedCount = (record.missedFetches ?? 0) + 1;
+
+      if (newMissedCount >= REQUIRED_MISSED_FETCHES) {
+        // Confirmed resumed: absent for N consecutive cycles
+        const etFormatter = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        });
+        const resumeTimeStr = etFormatter.format(new Date(args.fetchedAt));
+
+        await ctx.db.patch(record._id, {
+          status: "resumed",
+          resumedAt: args.fetchedAt,
+          resumptionTime: record.resumptionTime || resumeTimeStr,
+          fetchedAt: args.fetchedAt,
+          missedFetches: newMissedCount,
+        });
+      } else {
+        // Not yet confirmed: just bump the counter
+        await ctx.db.patch(record._id, {
+          missedFetches: newMissedCount,
+          fetchedAt: args.fetchedAt,
+        });
       }
     }
 
-    // 2. Upsert active halts
+    // 3. Upsert fresh halts
     for (const halt of args.halts) {
-      const existingRecord = existingBySymbol.get(halt.symbol);
-      if (existingRecord) {
-        await ctx.db.patch(existingRecord._id, {
+      const existingActive = activeBySymbol.get(halt.symbol);
+      if (existingActive) {
+        // Active record exists: update fields, reset missed counter
+        await ctx.db.patch(existingActive._id, {
           ...halt,
           fetchedAt: args.fetchedAt,
-          status: "active",
+          status: "active" as const,
+          missedFetches: 0,
           resumedAt: undefined,
         });
       } else {
-        await ctx.db.insert("tradeHalts", {
-          ...halt,
-          fetchedAt: args.fetchedAt,
-          status: "active",
-        });
+        // Check for a recently-resumed record with same haltStartEpoch
+        // (false resumption recovery: halt reappeared in feed after brief absence)
+        const resumedRecords = await ctx.db
+          .query("tradeHalts")
+          .withIndex("by_symbol_status", (q) =>
+            q.eq("symbol", halt.symbol).eq("status", "resumed")
+          )
+          .collect();
+        const matchingResumed = resumedRecords.find(
+          (r) => r.haltStartEpoch === halt.haltStartEpoch
+        );
+
+        if (matchingResumed) {
+          // Re-activate the same record (was a false resumption)
+          await ctx.db.patch(matchingResumed._id, {
+            ...halt,
+            fetchedAt: args.fetchedAt,
+            status: "active" as const,
+            missedFetches: 0,
+            resumedAt: undefined,
+          });
+        } else {
+          // Genuinely new halt
+          await ctx.db.insert("tradeHalts", {
+            ...halt,
+            fetchedAt: args.fetchedAt,
+            status: "active",
+            missedFetches: 0,
+          });
+        }
       }
     }
   },
@@ -91,20 +136,21 @@ export const writeHaltData = internalMutation({
 export const getActiveHalts = query({
   args: {},
   handler: async (ctx) => {
-    const halts = await ctx.db.query("tradeHalts").collect();
+    const halts = await ctx.db
+      .query("tradeHalts")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .collect();
 
-    return halts
-      .filter((h) => (h.status ?? "active") === "active")
-      .map((h) => ({
-        symbol: h.symbol,
-        name: h.name,
-        exchange: h.exchange ?? undefined,
-        haltTime: h.haltTime,
-        reasonCode: h.reasonCode ?? undefined,
-        reasonText: h.reasonText,
-        resumptionTime: h.resumptionTime ?? undefined,
-        estimatedResumption: h.estimatedResumption,
-      }));
+    return halts.map((h) => ({
+      symbol: h.symbol,
+      name: h.name,
+      exchange: h.exchange ?? undefined,
+      haltTime: h.haltTimeStr ?? h.haltTime ?? "",
+      reasonCode: h.reasonCode ?? undefined,
+      reasonText: h.reasonText,
+      resumptionTime: h.resumptionTime ?? undefined,
+      estimatedResumption: h.estimatedResumption,
+    }));
   },
 });
 
@@ -117,13 +163,9 @@ export const getHaltScreenData = query({
   handler: async (ctx) => {
     const allHalts = await ctx.db.query("tradeHalts").collect();
 
-    // Today's date in ET to distinguish fresh active vs stale
-    const todayET = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      month: "2-digit",
-      day: "2-digit",
-      year: "numeric",
-    }).format(Date.now()); // → "MM/DD/YYYY" matching haltDate format
+    // Epoch-based date comparison (eliminates string format bugs)
+    const todayStartEpoch = getStartOfTodayET();
+    const todayEndEpoch = todayStartEpoch + 86_400_000;
 
     type ActiveItem = {
       symbol: string;
@@ -136,6 +178,7 @@ export const getHaltScreenData = query({
       resumptionTime?: string;
       estimatedResumption: string;
       fetchedAt: number;
+      haltStartEpoch: number;
     };
 
     const active: ActiveItem[] = [];
@@ -156,21 +199,26 @@ export const getHaltScreenData = query({
     }> = [];
 
     for (const h of allHalts) {
-      const status = h.status ?? "active";
-      if (status === "active") {
+      // Fallbacks for legacy records during migration
+      const epoch = h.haltStartEpoch ?? 0;
+      const dateStr = h.haltDateStr ?? h.haltDate ?? "";
+      const timeStr = h.haltTimeStr ?? h.haltTime ?? "";
+
+      if ((h.status ?? "active") === "active") {
         const item: ActiveItem = {
           symbol: h.symbol,
           name: h.name,
           exchange: h.exchange ?? undefined,
-          haltDate: h.haltDate,
-          haltTime: h.haltTime,
+          haltDate: dateStr,
+          haltTime: timeStr,
           reasonCode: h.reasonCode ?? undefined,
           reasonText: h.reasonText,
           resumptionTime: h.resumptionTime ?? undefined,
           estimatedResumption: h.estimatedResumption,
           fetchedAt: h.fetchedAt,
+          haltStartEpoch: epoch,
         };
-        if (h.haltDate === todayET) {
+        if (epoch >= todayStartEpoch && epoch < todayEndEpoch) {
           active.push(item);
         } else {
           stale.push(item);
@@ -180,8 +228,8 @@ export const getHaltScreenData = query({
           symbol: h.symbol,
           name: h.name,
           exchange: h.exchange ?? undefined,
-          haltDate: h.haltDate,
-          haltTime: h.haltTime,
+          haltDate: dateStr,
+          haltTime: timeStr,
           reasonCode: h.reasonCode ?? undefined,
           reasonText: h.reasonText,
           resumptionTime: h.resumptionTime ?? undefined,
@@ -192,19 +240,10 @@ export const getHaltScreenData = query({
       }
     }
 
-    // Most recently halted first — combine date + time into a sortable string "YYYY-MM-DD HH:MM:SS"
-    const toSortable = (date: string, time: string) => {
-      // date is "MM/DD/YYYY", time is "HH:MM:SS"
-      const [mm, dd, yyyy] = date.split("/");
-      return `${yyyy}-${mm}-${dd} ${time}`;
-    };
-    active.sort((a, b) =>
-      toSortable(b.haltDate, b.haltTime).localeCompare(toSortable(a.haltDate, a.haltTime))
-    );
+    // Epoch-based sorting (more reliable than string-based)
+    active.sort((a, b) => b.haltStartEpoch - a.haltStartEpoch);
     // Stale: oldest first (longest-sitting halts at top)
-    stale.sort((a, b) =>
-      toSortable(a.haltDate, a.haltTime).localeCompare(toSortable(b.haltDate, b.haltTime))
-    );
+    stale.sort((a, b) => a.haltStartEpoch - b.haltStartEpoch);
     // Most recently resumed first
     resumed.sort((a, b) => b.resumedAt - a.resumedAt);
 
@@ -219,12 +258,13 @@ export const getHaltScreenData = query({
 export const getExistingHaltSymbols = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const halts = await ctx.db.query("tradeHalts").collect();
-    return halts
-      .filter((h) => (h.status ?? "active") === "active")
-      .map((h) => ({
-        symbol: h.symbol,
-        reasonCode: h.reasonCode ?? undefined,
-      }));
+    const halts = await ctx.db
+      .query("tradeHalts")
+      .withIndex("by_status", (q) => q.eq("status", "active"))
+      .collect();
+    return halts.map((h) => ({
+      symbol: h.symbol,
+      reasonCode: h.reasonCode ?? undefined,
+    }));
   },
 });

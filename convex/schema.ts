@@ -252,21 +252,43 @@ export default defineSchema({
     .index("by_symbol", ["symbol"])
     .index("by_updatedAt", ["updatedAt"]),
 
+  // NOTE: After deploying, run cleanup.clearAllHalts from the Convex dashboard,
+  // then remove the legacy optional fields (haltDate, haltTime) and make the
+  // new fields required (haltDateStr, haltTimeStr, haltStartEpoch, missedFetches, status).
   tradeHalts: defineTable({
     symbol: v.string(),
     name: v.string(),
     exchange: v.optional(v.string()),
-    haltDate: v.string(),
-    haltTime: v.string(),
+
+    // Legacy fields (kept optional for migration — remove after clearing table)
+    haltDate: v.optional(v.string()),
+    haltTime: v.optional(v.string()),
+
+    // New display strings (optional during migration)
+    haltDateStr: v.optional(v.string()),       // Normalized "MM/DD/YYYY"
+    haltTimeStr: v.optional(v.string()),       // "HH:MM:SS" (ET)
+
+    // Epoch timestamp (optional during migration)
+    haltStartEpoch: v.optional(v.number()),    // UTC epoch ms when halt started
+
+    // Reason
     reasonCode: v.optional(v.string()),
     reasonText: v.string(),
+
+    // Resumption
     resumptionTime: v.optional(v.string()),
     estimatedResumption: v.string(),
-    fetchedAt: v.number(),
+
+    // Lifecycle (optional during migration — old records may have it optional)
     status: v.optional(v.union(v.literal("active"), v.literal("resumed"))),
+    missedFetches: v.optional(v.number()),     // Consecutive cron cycles absent from feeds
     resumedAt: v.optional(v.number()),
+
+    // Metadata
+    fetchedAt: v.number(),
+    source: v.optional(v.string()),            // "NYSE", "NASDAQ", "NYSE+NASDAQ"
   })
-    .index("by_symbol", ["symbol"])
-    .index("by_fetchedAt", ["fetchedAt"])
-    .index("by_status", ["status"]),
+    .index("by_symbol_status", ["symbol", "status"])
+    .index("by_status", ["status"])
+    .index("by_haltStartEpoch", ["haltStartEpoch"]),
 });

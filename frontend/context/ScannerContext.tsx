@@ -79,6 +79,7 @@ export type HaltScreenItem = {
   resumptionTime?: string;
   estimatedResumption: string;
   resumedAt?: number;
+  haltStartEpoch?: number;  // UTC epoch ms, used for LULD countdown
 };
 
 export type HaltScreenData = {

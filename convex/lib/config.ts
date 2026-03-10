@@ -119,6 +119,7 @@ export const STAGNATION_THRESHOLD_MS = 15_000;       // 15s of unchanged price =
 export const STAGNATION_COOLDOWN_MS = 60_000;        // Don't re-trigger halt check for 60s per symbol
 export const STAGNATION_VOLATILITY_WINDOW_MS = 60_000; // Look back 60s for prior price movement
 export const STAGNATION_MIN_VOLUME = 10_000;         // Min cumulative daily volume to consider stagnation
+export const REQUIRED_MISSED_FETCHES = 3;              // 3 consecutive cron misses (~3 min) before marking resumed
 
 // ============================================
 // DASHBOARD

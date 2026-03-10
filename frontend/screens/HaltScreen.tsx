@@ -4,9 +4,12 @@
  * Displays active and recently-resumed trading halts in a stacked list.
  * Active halts on top, resumed halts below. Cards are clickable
  * and open StockDetailModal like the other scanner screens.
+ *
+ * LULD/volatility halts (LUDP, LUDS, M) show a 5-minute countdown timer
+ * and transition to a "Resume Pending" state when the countdown expires.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -22,6 +25,16 @@ import HaltInfoModal from '../components/HaltInfoModal';
 import { shouldSuppressTap } from '../utils/swipeGuard';
 
 // ============================================
+// CONSTANTS
+// ============================================
+
+/** LULD / volatility pause reason codes that typically resolve in ~5 minutes */
+const LULD_CODES = new Set(['LUDP', 'LUDS', 'M']);
+
+/** Standard LULD halt duration: 5 minutes */
+const LULD_DURATION_MS = 5 * 60 * 1000;
+
+// ============================================
 // LIST ITEM UNION TYPE
 // ============================================
 
@@ -32,6 +45,20 @@ type HaltListItem =
 // ============================================
 // HELPERS
 // ============================================
+
+/** Check if a halt is a LULD volatility pause */
+function isLuldHalt(reasonCode?: string): boolean {
+  return !!reasonCode && LULD_CODES.has(reasonCode);
+}
+
+/** Format remaining ms as "M:SS" countdown string */
+function formatCountdown(remainingMs: number): string {
+  if (remainingMs <= 0) return '0:00';
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
 
 /**
  * Format a halt time like "09:50:33" (24h ET) to "9:50:33 AM ET".
@@ -85,6 +112,23 @@ export default function HaltScreen() {
     name: string;
     haltItem?: HaltScreenItem;
   } | null>(null);
+
+  // Ticking clock for LULD countdown timers
+  const [now, setNow] = useState(Date.now());
+
+  // Only run the 1-second interval when there are active LULD halts
+  const hasActiveLuld = useMemo(() => {
+    if (!haltScreenData) return false;
+    return haltScreenData.active.some(
+      (h) => isLuldHalt(h.reasonCode) && h.haltStartEpoch
+    );
+  }, [haltScreenData]);
+
+  useEffect(() => {
+    if (!hasActiveLuld) return;
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [hasActiveLuld]);
 
   const openDetailModal = (item: HaltScreenItem) => {
     if (shouldSuppressTap()) return;
@@ -208,6 +252,13 @@ export default function HaltScreen() {
     const { data, isResumed, isStale } = item;
     const isDimmed = isResumed || isStale;
 
+    // LULD countdown logic (active halts only)
+    const isLuld = !isResumed && !isStale && isLuldHalt(data.reasonCode);
+    const luldRemainingMs = isLuld && data.haltStartEpoch
+      ? (data.haltStartEpoch + LULD_DURATION_MS) - now
+      : null;
+    const isResumePending = isLuld && luldRemainingMs !== null && luldRemainingMs <= 0;
+
     return (
       <TouchableOpacity
         activeOpacity={0.7}
@@ -219,7 +270,7 @@ export default function HaltScreen() {
             : isStale ? styles.stockCardStale
             : styles.stockCardActive,
         ]}>
-          {/* Row 1: Symbol + Reason Badge + Time */}
+          {/* Row 1: Symbol + Reason Badge + Countdown/Pending + Time */}
           <View style={styles.cardRow1}>
             <View style={styles.symbolSection}>
               <Text style={[styles.symbol, isDimmed && styles.symbolDimmed]}>
@@ -232,6 +283,20 @@ export default function HaltScreen() {
                   isStale && styles.reasonBadgeStale,
                 ]}>
                   <Text style={styles.reasonBadgeText}>{data.reasonCode}</Text>
+                </View>
+              )}
+              {/* LULD countdown badge */}
+              {isLuld && luldRemainingMs !== null && luldRemainingMs > 0 && (
+                <View style={styles.countdownBadge}>
+                  <Text style={styles.countdownText}>
+                    {formatCountdown(luldRemainingMs)}
+                  </Text>
+                </View>
+              )}
+              {/* Resume pending badge */}
+              {isResumePending && (
+                <View style={styles.pendingBadge}>
+                  <Text style={styles.pendingBadgeText}>PENDING</Text>
                 </View>
               )}
               {isResumed && (
@@ -262,9 +327,11 @@ export default function HaltScreen() {
             )}
           </View>
 
-          {/* Row 3: Reason text */}
+          {/* Row 3: Reason text (override for resume pending) */}
           <Text style={[styles.reasonText, isDimmed && styles.textDimmed]}>
-            {data.reasonText}
+            {isResumePending
+              ? 'Bands Restored - Awaiting Confirm'
+              : data.reasonText}
           </Text>
 
           {/* Row 4: Resumption info */}
@@ -279,6 +346,11 @@ export default function HaltScreen() {
             <View style={styles.resumeRow}>
               <Text style={styles.staleLabel}>Halted:</Text>
               <Text style={styles.staleValue}>{data.haltDate}</Text>
+            </View>
+          ) : isResumePending ? (
+            <View style={styles.resumeRow}>
+              <Text style={styles.resumePendingLabel}>Resume Pending:</Text>
+              <Text style={styles.resumePendingValue}>Awaiting confirmation</Text>
             </View>
           ) : (
             <View style={styles.resumeRow}>
@@ -506,6 +578,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontFamily: 'monospace',
   },
+
+  // LULD countdown badge
+  countdownBadge: {
+    backgroundColor: '#7f1d1d',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    minWidth: 40,
+    alignItems: 'center',
+  },
+  countdownText: {
+    color: '#fca5a5',
+    fontSize: 11,
+    fontWeight: '800',
+    fontFamily: 'monospace',
+  },
+
+  // Resume pending badge
+  pendingBadge: {
+    backgroundColor: '#14532d',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  pendingBadgeText: {
+    color: '#4ade80',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+
   resumedBadge: {
     backgroundColor: '#166534',
     borderRadius: 4,
@@ -599,6 +701,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#fbbf24',
     fontFamily: 'monospace',
+  },
+
+  // Resume pending row
+  resumePendingLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4ade80',
+  },
+  resumePendingValue: {
+    fontSize: 11,
+    color: '#86efac',
   },
 
   // Dimmed text for resumed cards

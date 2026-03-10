@@ -126,3 +126,31 @@ export function getEstimatedResumption(
 
   return "Not yet scheduled";
 }
+
+// ============================================
+// DATE NORMALIZATION
+// ============================================
+
+/**
+ * Normalize a date string to zero-padded "MM/DD/YYYY" format.
+ * Handles both NYSE ISO format ("YYYY-MM-DD") and NASDAQ US format ("MM/DD/YYYY").
+ */
+export function normalizeDateStr(dateStr: string): string {
+  // NYSE ISO format: "2026-03-10" → "03/10/2026"
+  if (dateStr.includes("-")) {
+    const parts = dateStr.split("-");
+    if (parts.length === 3) {
+      const [y, m, d] = parts;
+      return `${m.padStart(2, "0")}/${d.padStart(2, "0")}/${y}`;
+    }
+  }
+  // NASDAQ US format: "3/10/2026" → "03/10/2026"
+  if (dateStr.includes("/")) {
+    const parts = dateStr.split("/");
+    if (parts.length === 3) {
+      const [m, d, y] = parts;
+      return `${m.padStart(2, "0")}/${d.padStart(2, "0")}/${y}`;
+    }
+  }
+  return dateStr;
+}

@@ -174,14 +174,31 @@ export const resumedHalts = internalMutation({
   handler: async (ctx) => {
     const cutoff = Date.now() - 12 * 60 * 60 * 1000;
 
-    const allHalts = await ctx.db.query("tradeHalts").collect();
-    const oldResumed = allHalts.filter(
-      (h) => h.status === "resumed" && h.resumedAt && h.resumedAt < cutoff
-    );
+    const resumed = await ctx.db
+      .query("tradeHalts")
+      .withIndex("by_status", (q) => q.eq("status", "resumed"))
+      .collect();
 
-    for (const halt of oldResumed) {
-      await ctx.db.delete(halt._id);
+    for (const halt of resumed) {
+      if (halt.resumedAt && halt.resumedAt < cutoff) {
+        await ctx.db.delete(halt._id);
+      }
     }
+  },
+});
+
+/**
+ * Clear all trade halt records.
+ * Use from Convex dashboard during schema migrations.
+ */
+export const clearAllHalts = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const all = await ctx.db.query("tradeHalts").collect();
+    for (const h of all) {
+      await ctx.db.delete(h._id);
+    }
+    console.log(`[HALT CLEANUP] Cleared ${all.length} halt records`);
   },
 });
 
