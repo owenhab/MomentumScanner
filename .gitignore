@@ -29,3 +29,6 @@ frontend/screens/SetupScreen.tsx
 .DS_Store
 Thumbs.db
 .env.local
+
+# Local Claude Code settings
+.claude/
